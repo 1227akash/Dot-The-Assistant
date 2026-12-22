@@ -1,0 +1,98 @@
+package com.akash.dot
+
+import com.akash.dot.skydive.GeminiToolMapper
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class GeminiToolMapperTest {
+    @Test
+    fun captureSizeKeepsShortEdge540() {
+        val portrait = GeminiToolMapper.captureSize(1080, 2400)
+        assertEquals(540, portrait.first)
+        assertTrue(portrait.second % 2 == 0)
+        val landscape = GeminiToolMapper.captureSize(2400, 1080)
+        assertEquals(540, landscape.second)
+        assertTrue(landscape.first % 2 == 0)
+    }
+
+    @Test
+    fun scaleCoordClampsToFrameBounds() {
+        assertEquals(0, GeminiToolMapper.scaleCoord(-50, 540))
+        assertEquals(539, GeminiToolMapper.scaleCoord(1500, 540))
+        assertEquals(270, GeminiToolMapper.scaleCoord(500, 540))
+    }
+
+    @Test
+    fun mapsTapAndLongPress() {
+        val tap = GeminiToolMapper.map("tap", JSONObject().put("x", 500).put("y", 500), 7L, 540, 1200)
+        assertTrue(tap is GeminiToolMapper.Action.Dispatch)
+        tap as GeminiToolMapper.Action.Dispatch
+        assertEquals("click", tap.method)
+        assertEquals("left", tap.params.getString("mouse_button"))
+        assertEquals(7L, tap.params.getLong("input_window"))
+
+        val lp = GeminiToolMapper.map(
+            "tap",
+            JSONObject().put("x", 100).put("y", 200).put("long_press", true),
+            7L, 540, 1200
+        ) as GeminiToolMapper.Action.Dispatch
+        assertEquals("right", lp.params.getString("mouse_button"))
+    }
+
+    @Test
+    fun mapsScrollDirections() {
+        val down = GeminiToolMapper.map("scroll", JSONObject().put("direction", "down"), 1L, 540, 1000)
+            as GeminiToolMapper.Action.Dispatch
+        assertEquals("drag", down.method)
+        assertTrue(down.params.getInt("from_y") > down.params.getInt("to_y"))
+
+        val bad = GeminiToolMapper.map("scroll", JSONObject().put("direction", "sideways"), 1L, 540, 1000)
+        assertTrue(bad is GeminiToolMapper.Action.Invalid)
+    }
+
+    @Test
+    fun mapsHomeBackAndEndSession() {
+        assertEquals(
+            GeminiToolMapper.Action.GoHome,
+            GeminiToolMapper.map("press_key", JSONObject().put("key", "home"), 1L, 540, 1000)
+        )
+        assertEquals(
+            GeminiToolMapper.Action.EndSession,
+            GeminiToolMapper.map("end_session", JSONObject(), 1L, 540, 1000)
+        )
+    }
+
+    @Test
+    fun rejectsEmptyTextAndMissingFrame() {
+        assertTrue(GeminiToolMapper.map("type_text", JSONObject().put("text", ""), 1L, 540, 1000) is GeminiToolMapper.Action.Invalid)
+        assertTrue(GeminiToolMapper.map("tap", JSONObject().put("x", 10).put("y", 10), 1L, 0, 0) is GeminiToolMapper.Action.Invalid)
+    }
+
+    @Test
+    fun validatesApiKeyFormat() {
+        assertFalse(GeminiConfig.isValidKey(""))
+        assertFalse(GeminiConfig.isValidKey("too-short"))
+        assertFalse(GeminiConfig.isValidKey("AIzaSy with spaces inside key value"))
+        assertTrue(GeminiConfig.isValidKey("AIzaSyDummyKeyForUnitTest1234567890"))
+    }
+
+    @Test
+    fun functionDeclarationsHaveValidNames() {
+        val fns = GeminiToolMapper.functionDeclarations()
+        assertTrue(fns.length() >= 8)
+        for (i in 0 until fns.length()) {
+            val fn = fns.getJSONObject(i)
+            assertTrue(fn.getString("name").isNotBlank())
+            assertTrue(fn.getJSONObject("parameters").getString("type") == "OBJECT")
+        }
+    }
+
+    @Test
+    fun logoColorDefaultsAndResolvesAllAliases() {
+        assertEquals(GeminiConfig.LogoColor.BLUE, GeminiConfig.LogoColor.fromId("unknown"))
+        assertEquals(GeminiConfig.LogoColor.EMERALD, GeminiConfig.LogoColor.fromId("emerald"))
+        assertEquals(6, GeminiConfig.LogoColor.entries.size)
+        assertEquals(6, GeminiConfig.LogoColor.entries.map { it.aliasClass }.toSet().size)
+    }
+}

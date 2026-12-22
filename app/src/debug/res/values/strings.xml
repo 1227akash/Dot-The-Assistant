@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">DOT Dev</string>
+    <string name="controls_name" translatable="false">DOT Controls (Dev)</string>
+</resources>
