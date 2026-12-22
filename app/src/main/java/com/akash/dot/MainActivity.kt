@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
                 initialVoiceOn = gemini.voiceOutputEnabled,
                 initialCaptionsOn = gemini.captionsEnabled,
                 initialCallingGranted = hasCallingPermissions(),
+                initialGalleryGranted = hasGalleryPermissions(),
                 initialColor = gemini.logoColor,
                 back = { show(Page.HOME) },
                 onVoiceToggle = { enabled ->
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
                     SkydiveForeground.active?.setCaptionsEnabled(enabled)
                 },
                 onRequestCalling = { requestCallingPermissions() },
+                onRequestGallery = { requestGalleryPermissions() },
                 onColorPick = { color ->
                     gemini.logoColor = color
                     runCatching { GeminiConfig.applyLauncherIcon(this, color) }
@@ -387,6 +389,17 @@ class MainActivity : ComponentActivity() {
         checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
             checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
 
+    private fun hasGalleryPermissions(): Boolean =
+        checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestGalleryPermissions() {
+        requestPermissions(
+            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO),
+            GALLERY
+        )
+    }
+
     private fun requestCallingPermissions() {
         requestPermissions(
             arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE),
@@ -412,7 +425,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, names, grants)
-        if (code == CALLING) {
+        if (code == CALLING || code == GALLERY) {
             if (page == Page.SETTINGS) show(Page.SETTINGS, rebuild = true)
             return
         }
@@ -483,6 +496,7 @@ class MainActivity : ComponentActivity() {
         private const val MICROPHONE = 1
         private const val SCREEN = 2
         private const val CALLING = 3
+        private const val GALLERY = 4
         private var visible: MainActivity? = null
         private var message = ""
 

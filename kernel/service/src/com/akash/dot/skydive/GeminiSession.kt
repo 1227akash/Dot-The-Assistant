@@ -3,6 +3,7 @@ package com.akash.dot.skydive
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -21,6 +22,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
@@ -65,6 +67,8 @@ Important rules:
 - Background audio from Reels, YouTube, videos, or music may play on the phone. Ignore background media audio and respond only to the user's direct voice commands.
 - ALWAYS use open_app(name) to find and open any installed app (never swipe around the home screen looking for icons). If open_app fails, call list_apps().
 - To call someone from Contacts by name, ALWAYS use call_contact(name).
+- To take a photo, flip camera, switch to video mode, or start/stop video recording, ALWAYS use camera_action(action) instead of guessing shutter button coordinates.
+- To open/show photos, screenshots, or videos from Gallery, ALWAYS use open_latest_photo(kind) first (or tap_text inside Gallery).
 - To play, pause, skip, or change volume of ANY video or music (YouTube, Reels, Spotify, etc.), ALWAYS use media_control(action) instead of tapping the video.
 - To open a specific chat (WhatsApp, Instagram, Telegram, Messages) or tap ANY labeled button/item, ALWAYS use tap_text(text) first (or get_screen_elements() to inspect exact labels & coordinates) — NEVER guess Y coordinates on chat lists.
 - Call press_key("back") ONLY ONCE per user request and wait for the fresh screenshot before deciding anything else.
@@ -348,6 +352,8 @@ Important rules:
                 }
             }
             is GeminiToolMapper.Action.CallContact -> handleCallContact(id, name, action.query)
+            is GeminiToolMapper.Action.CameraAction -> handleCameraAction(id, name, action.action)
+            is GeminiToolMapper.Action.OpenLatestMedia -> handleOpenLatestMedia(id, name, action.kind)
             is GeminiToolMapper.Action.MediaControl -> handleMediaControl(id, name, action.action)
             GeminiToolMapper.Action.OpenNotifications -> {
                 main.post {
@@ -397,6 +403,160 @@ Important rules:
                 }
             }
         }
+    }
+
+    private fun handleCameraAction(id: String, name: String, action: String) {
+        if (action == "open_camera" || action == "open_video_camera") {
+            main.post {
+                if (closed) return@post
+                val intentAction = if (action == "open_video_camera")
+                    MediaStore.INTENT_ACTION_VIDEO_CAMERA else MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+                val ok = runCatching {
+                    ax.startActivity(Intent(intentAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                }.getOrDefault(false)
+                if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+                sendToolResponse(id, name, ok, if (ok) "Opened $action" else "Could not open camera")
+            }
+            return
+        }
+
+        main.post {
+            if (closed) return@post
+            val bounds = owner.screenBounds()
+            if (bounds == null) {
+                sendToolResponse(id, name, false, "Screen unavailable")
+                return@post
+            }
+            val (candidates, minTop, maxTop) = when (action) {
+                "take_photo" -> Triple(
+                    listOf("shutter", "take photo", "take picture", "capture", "photo button",
+                        "shutter_button", "btn_shutter", "camera_shutter", "take_photo", "capture_button"),
+                    0.62f, 0.98f
+                )
+                "flip_camera" -> Triple(
+                    listOf("switch camera", "flip camera", "switch to front", "switch to rear",
+                        "front camera", "rear camera", "camera switch", "flip",
+                        "switch_camera", "flip_camera", "front_back_switcher", "camera_switcher", "switch_camera_button"),
+                    0.05f, 0.98f
+                )
+                "photo_mode" -> Triple(listOf("photo", "mode_photo", "camera_mode_photo"), 0.55f, 0.92f)
+                "video_mode" -> Triple(listOf("video", "mode_video", "camera_mode_video"), 0.55f, 0.92f)
+                "start_recording" -> Triple(
+                    listOf("start recording", "record video", "record", "shutter",
+                        "record_button", "shutter_button", "btn_shutter", "video_record"),
+                    0.62f, 0.98f
+                )
+                "stop_recording" -> Triple(
+                    listOf("stop recording", "stop", "shutter", "end recording",
+                        "record_button", "shutter_button", "btn_stop", "stop_button"),
+                    0.62f, 0.98f
+                )
+                else -> Triple(emptyList(), 0f, 1f)
+            }
+
+            val match = SkydiveNodeFinder.findByAny(ax, candidates, bounds, preferClickable = true, minTop, maxTop)
+            if (match != null) {
+                owner.tapExactScreen(match.centerX, match.centerY, false) { ok ->
+                    if (ok) {
+                        scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                        sendToolResponse(id, name, true, "Camera action '$action' tapped '${match.label}'")
+                    } else {
+                        val clicked = SkydiveNodeFinder.performClickByAny(ax, candidates, bounds)
+                        if (clicked != null) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                        sendToolResponse(id, name, clicked != null,
+                            if (clicked != null) "Camera action '$action' clicked '$clicked'" else "Could not tap camera button")
+                    }
+                }
+            } else {
+                // Fallback for custom GL/SurfaceView camera apps that hide button labels:
+                // Shutter sits at bottom-center (~50%, 84%).
+                val clicked = SkydiveNodeFinder.performClickByAny(ax, candidates, bounds)
+                if (clicked != null) {
+                    scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                    sendToolResponse(id, name, true, "Camera action '$action' clicked '$clicked'")
+                } else if (action == "take_photo" || action == "start_recording" || action == "stop_recording") {
+                    val fx = bounds.centerX()
+                    val fy = (bounds.top + bounds.height() * 0.84f).toInt()
+                    owner.tapExactScreen(fx, fy, false) { ok ->
+                        if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                        sendToolResponse(id, name, ok, if (ok) "Tapped bottom-center shutter position" else "Shutter tap failed")
+                    }
+                } else {
+                    val hint = SkydiveNodeFinder.listElements(ax, bounds, limit = 25)
+                    sendToolResponse(id, name, false, "Button for '$action' not found. Visible: $hint")
+                }
+            }
+        }
+    }
+
+    private fun handleOpenLatestMedia(id: String, name: String, kind: String) {
+        val wantVideo = kind == "video"
+        val needImages = kind == "photo" || kind == "screenshot" || kind == "any"
+        val hasImgPerm = owner.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+        val hasVidPerm = owner.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        if ((wantVideo && !hasVidPerm) || (needImages && !hasImgPerm)) {
+            main.post {
+                if (closed) return@post
+                runCatching {
+                    val fallback = Intent(Intent.ACTION_VIEW).apply {
+                        type = if (wantVideo) "video/*" else "image/*"
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    ax.startActivity(fallback)
+                }
+            }
+            sendToolResponse(id, name, false,
+                "Gallery permission not granted yet. Opened gallery view. Tell the user to open DOT Settings and tap Photos & gallery to allow direct photo opening.")
+            return
+        }
+
+        val target = findLatestMediaUri(kind)
+        if (target == null) {
+            sendToolResponse(id, name, false, "No matching $kind found in Gallery.")
+            return
+        }
+        val (uri, mime, displayName) = target
+        main.post {
+            if (closed) return@post
+            val ok = runCatching {
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ax.startActivity(viewIntent)
+                true
+            }.getOrDefault(false)
+            if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+            sendToolResponse(id, name, ok, if (ok) "Opened $displayName" else "Could not open $displayName")
+        }
+    }
+
+    private fun findLatestMediaUri(kind: String): Triple<Uri, String, String>? {
+        val resolver = owner.contentResolver
+        val useVideo = kind == "video"
+        val collection = if (useVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.RELATIVE_PATH
+        )
+        val selection = if (kind == "screenshot") "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" else null
+        val selectionArgs = if (kind == "screenshot") arrayOf("%Screenshot%") else null
+        return runCatching {
+            resolver.query(
+                collection, projection, selection, selectionArgs,
+                "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val idVal = cursor.getLong(0)
+                val mime = cursor.getString(1) ?: if (useVideo) "video/*" else "image/*"
+                val disp = cursor.getString(2) ?: kind
+                Triple(ContentUris.withAppendedId(collection, idVal), mime, disp)
+            }
+        }.getOrNull()
     }
 
     private fun handleCallContact(id: String, name: String, query: String) {

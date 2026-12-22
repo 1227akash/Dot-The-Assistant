@@ -163,4 +163,27 @@ class GeminiToolMapperTest {
             GeminiToolMapper.map("press_key", JSONObject().put("key", "notifications"), 0L, 0, 0)
         )
     }
+
+    @Test
+    fun mapsCameraActionsAndOpenLatestPhoto() {
+        assertEquals(
+            GeminiToolMapper.Action.CameraAction("take_photo"),
+            GeminiToolMapper.map("camera_action", JSONObject().put("action", "take_photo"), 0L, 0, 0)
+        )
+        assertEquals(
+            GeminiToolMapper.Action.CameraAction("flip_camera"),
+            GeminiToolMapper.map("camera_action", JSONObject().put("action", "flip_camera"), 0L, 0, 0)
+        )
+        assertTrue(
+            GeminiToolMapper.map("camera_action", JSONObject().put("action", "invalid_cam"), 0L, 0, 0) is GeminiToolMapper.Action.Invalid
+        )
+        assertEquals(
+            GeminiToolMapper.Action.OpenLatestMedia("photo"),
+            GeminiToolMapper.map("open_latest_photo", JSONObject(), 0L, 0, 0)
+        )
+        assertEquals(
+            GeminiToolMapper.Action.OpenLatestMedia("screenshot"),
+            GeminiToolMapper.map("open_latest_photo", JSONObject().put("kind", "screenshot"), 0L, 0, 0)
+        )
+    }
 }

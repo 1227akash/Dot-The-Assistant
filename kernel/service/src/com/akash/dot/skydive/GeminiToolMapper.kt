@@ -16,6 +16,8 @@ internal object GeminiToolMapper {
         object ListApps : Action()
         data class OpenApp(val query: String) : Action()
         data class CallContact(val query: String) : Action()
+        data class CameraAction(val action: String) : Action()
+        data class OpenLatestMedia(val kind: String) : Action()
         data class MediaControl(val action: String) : Action()
         object OpenNotifications : Action()
         object GoHome : Action()
@@ -98,6 +100,21 @@ internal object GeminiToolMapper {
                 val contactName = args.optString("name", "").trim()
                 return if (contactName.isEmpty()) Action.Invalid("Contact name is required")
                 else Action.CallContact(contactName)
+            }
+            "camera_action" -> {
+                val act = args.optString("action", "").trim().lowercase()
+                val valid = setOf(
+                    "open_camera", "open_video_camera", "take_photo",
+                    "flip_camera", "photo_mode", "video_mode", "start_recording", "stop_recording"
+                )
+                return if (act in valid) Action.CameraAction(act)
+                else Action.Invalid("Invalid camera action: $act")
+            }
+            "open_latest_photo" -> {
+                val kind = args.optString("kind", "photo").trim().lowercase().ifBlank { "photo" }
+                val valid = setOf("photo", "video", "screenshot", "any")
+                return if (kind in valid) Action.OpenLatestMedia(kind)
+                else Action.Invalid("kind must be photo, video, screenshot, or any")
             }
             "media_control" -> {
                 val act = args.optString("action", "").trim().lowercase()
@@ -232,6 +249,19 @@ internal object GeminiToolMapper {
             .put("properties", JSONObject()
                 .put("name", JSONObject().put("type", "STRING").put("description", "Contact display name spoken by the user, e.g. Mummy, Rahul, Bhai")))
             .put("required", JSONArray().put("name"))))
+        .put(fn("camera_action", "Control the Camera app accurately: open camera, click photo shutter, flip front/rear camera, switch photo/video mode, or start/stop video recording. ALWAYS use this instead of tapping camera buttons manually.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("action", JSONObject().put("type", "STRING")
+                    .put("enum", JSONArray().put("open_camera").put("open_video_camera").put("take_photo").put("flip_camera").put("photo_mode").put("video_mode").put("start_recording").put("stop_recording"))
+                    .put("description", "Camera action")))
+            .put("required", JSONArray().put("action"))))
+        .put(fn("open_latest_photo", "Directly open the latest photo, screenshot, or video from the phone's Gallery full-screen.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("kind", JSONObject().put("type", "STRING")
+                    .put("enum", JSONArray().put("photo").put("video").put("screenshot").put("any"))
+                    .put("description", "Media type to open (default photo)")))))
         .put(fn("media_control", "Control playing video or music (YouTube, Reels, Spotify, etc.). ALWAYS use this to play/pause/skip/volume instead of tapping the video.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()

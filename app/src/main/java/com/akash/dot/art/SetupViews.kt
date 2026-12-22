@@ -514,11 +514,13 @@ internal class SettingsView(
     initialVoiceOn: Boolean,
     initialCaptionsOn: Boolean,
     initialCallingGranted: Boolean,
+    initialGalleryGranted: Boolean,
     initialColor: GeminiConfig.LogoColor,
     back: () -> Unit,
     onVoiceToggle: (Boolean) -> Unit,
     onCaptionsToggle: (Boolean) -> Unit,
     onRequestCalling: () -> Unit,
+    onRequestGallery: () -> Unit,
     onColorPick: (GeminiConfig.LogoColor) -> Unit,
     onChangeKey: () -> Unit,
     onRemoveKey: () -> Unit
@@ -569,30 +571,20 @@ internal class SettingsView(
         ), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
 
         // Contacts & calling permission card
-        val callingDesc = context.getString(
-            if (initialCallingGranted) R.string.calling_desc_on else R.string.calling_desc_off
-        )
-        val callingCard = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(20), context.dp(16), context.dp(18), context.dp(16))
-            background = cardBackground()
-            val textCol = LinearLayout(context).apply {
-                orientation = VERTICAL
-                addView(context.label(context.getString(R.string.calling_title), size = 17, color = ink, weight = 600).apply {
-                    gravity = Gravity.START
-                }, MATCH_PARENT, WRAP_CONTENT)
-                addView(context.label(callingDesc, size = 13, color = if (initialCallingGranted) 0xff22c55e.toInt() else muted).apply {
-                    gravity = Gravity.START
-                }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
-            }
-            addView(textCol, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) })
-            addView(context.label(if (initialCallingGranted) "On" else "Allow", size = 14,
-                color = if (initialCallingGranted) 0xff22c55e.toInt() else 0xff67b3ff.toInt(), weight = 600),
-                WRAP_CONTENT, WRAP_CONTENT)
-            if (!initialCallingGranted) setOnClickListener { onRequestCalling() }
-        }
-        addView(callingCard, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(16) })
+        addView(permissionCard(
+            context.getString(R.string.calling_title),
+            context.getString(if (initialCallingGranted) R.string.calling_desc_on else R.string.calling_desc_off),
+            initialCallingGranted,
+            onRequestCalling
+        ), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
+
+        // Photos & gallery permission card
+        addView(permissionCard(
+            context.getString(R.string.gallery_title),
+            context.getString(if (initialGalleryGranted) R.string.gallery_desc_on else R.string.gallery_desc_off),
+            initialGalleryGranted,
+            onRequestGallery
+        ), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(16) })
 
         // Logo color picker card (2 rows × 3 columns so every color fits cleanly on all phones)
         val colorCard = LinearLayout(context).apply {
@@ -666,6 +658,34 @@ internal class SettingsView(
 
         updateSelection()
     }
+
+    private fun permissionCard(titleText: String, descText: String, granted: Boolean, onTap: () -> Unit) =
+        LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(20), context.dp(16), context.dp(18), context.dp(16))
+            background = cardBackground()
+            val textCol = LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(context.label(titleText, size = 17, color = ink, weight = 600).apply {
+                    gravity = Gravity.START
+                }, MATCH_PARENT, WRAP_CONTENT)
+                addView(context.label(descText, size = 13, color = if (granted) 0xff22c55e.toInt() else muted).apply {
+                    gravity = Gravity.START
+                }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
+            }
+            addView(textCol, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) })
+            addView(
+                context.label(
+                    if (granted) "On" else "Allow",
+                    size = 14,
+                    color = if (granted) 0xff22c55e.toInt() else 0xff67b3ff.toInt(),
+                    weight = 600
+                ),
+                WRAP_CONTENT, WRAP_CONTENT
+            )
+            if (!granted) setOnClickListener { onTap() }
+        }
 
     private fun toggleCard(titleText: String, descText: String, toggle: Switch) = LinearLayout(context).apply {
         orientation = HORIZONTAL
