@@ -1,8 +1,10 @@
 package com.akash.dot.skydive
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -12,13 +14,16 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.provider.ContactsContract
 import android.util.Base64
 import android.util.Log
+import android.view.KeyEvent
 import com.akash.dot.GeminiConfig
 import okhttp3.*
 import okio.ByteString
@@ -50,15 +55,21 @@ internal class GeminiSession(
         private const val PREBUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 140 / 1000 // 140ms jitter buffer
         private const val PLAYBACK_BUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 2 // 2.0s ring buffer (prevents underruns)
         private const val FRAME_INTERVAL_MS = 850L
-        private const val ACTION_FRAME_DELAY_MS = 150L
+        private const val ACTION_FRAME_DELAY_MS = 220L
+        private const val NAV_FRAME_DELAY_MS = 520L
+        private const val BACK_COOLDOWN_MS = 1200L
         private const val JPEG_QUALITY = 55
         private const val SYSTEM_PROMPT = """You are DOT, a fast, helpful voice assistant living on the user's Android phone.
 You can see live screenshots of the phone and hear the user speak. Speak concisely, clearly, and naturally in the same language the user uses (Hindi, Hinglish, English, etc.).
 Important rules:
 - Background audio from Reels, YouTube, videos, or music may play on the phone. Ignore background media audio and respond only to the user's direct voice commands.
-- ALWAYS use open_app(name) to find and open any installed app (never waste time swiping around the home screen looking for icons). If open_app fails, call list_apps() to see exact installed app names.
-- For on-screen taps and swipes, all coordinates (x, y, from_x, from_y, to_x, to_y) are normalized from 0 to 1000 (top-left is 0,0; bottom-right is 1000,1000). Aim accurately at the center of the button or text.
-- After taking an action, wait for the fresh screenshot before taking the next step.
+- ALWAYS use open_app(name) to find and open any installed app (never swipe around the home screen looking for icons). If open_app fails, call list_apps().
+- To call someone from Contacts by name, ALWAYS use call_contact(name).
+- To play, pause, skip, or change volume of ANY video or music (YouTube, Reels, Spotify, etc.), ALWAYS use media_control(action) instead of tapping the video.
+- To open a specific chat (WhatsApp, Instagram, Telegram, Messages) or tap ANY labeled button/item, ALWAYS use tap_text(text) first (or get_screen_elements() to inspect exact labels & coordinates) — NEVER guess Y coordinates on chat lists.
+- Call press_key("back") ONLY ONCE per user request and wait for the fresh screenshot before deciding anything else.
+- For scroll: use direction "down" to see lower content / next reel, "up" or "pull_down" to go back up / previous reel / pull to refresh. For the notification shade, use press_key("notifications").
+- For untitled icon taps, coordinates (x, y, from_x, from_y, to_x, to_y) are normalized from 0 to 1000 (top-left is 0,0; bottom-right is 1000,1000).
 - Never enter passwords or bypass system permission prompts. Ask the user to complete sensitive steps themselves.
 - Call end_session when the user says stop, bye, or asks to close DOT."""
     }
@@ -83,6 +94,8 @@ Important rules:
     @Volatile private var lastFrameSentAt = 0L
     @Volatile private var lastFrameHash = 0L
     @Volatile private var forceNextFrameAt = 0L
+    @Volatile private var lastBackAt = 0L
+    @Volatile private var lastHomeAt = 0L
 
     private val audioManager by lazy { owner.getSystemService(AudioManager::class.java) }
     private var focusRequest: AudioFocusRequest? = null
@@ -98,6 +111,7 @@ Important rules:
     private var micThread: Thread? = null
 
     // Dedicated jitter-buffered playback engine to prevent AudioTrack underruns/breaking.
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val audioLock = Object()
     private val pcmQueue = ConcurrentLinkedQueue<ByteArray>()
     private val queuedBytes = AtomicInteger(0)
@@ -282,6 +296,31 @@ Important rules:
         val action = GeminiToolMapper.map(name, args, owner.generation, lastFrameW, lastFrameH)
         when (action) {
             is GeminiToolMapper.Action.Invalid -> sendToolResponse(id, name, false, action.reason)
+            GeminiToolMapper.Action.ListScreenElements -> {
+                main.post {
+                    if (closed) return@post
+                    val bounds = owner.screenBounds()
+                    val summary = if (bounds != null) SkydiveNodeFinder.listElements(ax, bounds)
+                        else "Screen unavailable"
+                    sendToolResponse(id, name, true, summary)
+                }
+            }
+            is GeminiToolMapper.Action.TapText -> {
+                main.post {
+                    if (closed) return@post
+                    val bounds = owner.screenBounds()
+                    val match = if (bounds != null) SkydiveNodeFinder.findBestMatch(ax, action.query, bounds) else null
+                    if (match == null) {
+                        val hint = if (bounds != null) SkydiveNodeFinder.listElements(ax, bounds, limit = 25) else ""
+                        sendToolResponse(id, name, false, "Text '${action.query}' not found on screen. Visible: $hint")
+                    } else {
+                        owner.tapExactScreen(match.centerX, match.centerY, action.longPress) { ok ->
+                            if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                            sendToolResponse(id, name, ok, if (ok) "Tapped '${match.label}'" else "Tap was blocked")
+                        }
+                    }
+                }
+            }
             GeminiToolMapper.Action.ListApps -> {
                 val apps = queryInstalledApps()
                 val names = apps.map { it.label }.distinct().sorted()
@@ -303,16 +342,32 @@ Important rules:
                             ax.startActivity(launch)
                             true
                         }.getOrDefault(false)
-                        if (ok) scheduleQuickFrame()
+                        if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
                         sendToolResponse(id, name, ok, if (ok) "Opened ${match.label}" else "Could not open ${match.label}")
                     }
                 }
             }
+            is GeminiToolMapper.Action.CallContact -> handleCallContact(id, name, action.query)
+            is GeminiToolMapper.Action.MediaControl -> handleMediaControl(id, name, action.action)
+            GeminiToolMapper.Action.OpenNotifications -> {
+                main.post {
+                    if (closed) return@post
+                    val ok = ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+                    if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+                    sendToolResponse(id, name, ok, if (ok) "Opened notifications" else "Could not open notifications")
+                }
+            }
             GeminiToolMapper.Action.GoHome -> {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastHomeAt < BACK_COOLDOWN_MS) {
+                    sendToolResponse(id, name, true, "Already went home moments ago. Wait for updated screen.")
+                    return
+                }
+                lastHomeAt = now
                 main.post {
                     if (closed) return@post
                     val ok = ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-                    scheduleQuickFrame()
+                    scheduleQuickFrame(NAV_FRAME_DELAY_MS)
                     sendToolResponse(id, name, ok, if (ok) "Went home" else "Could not go home")
                 }
             }
@@ -321,11 +376,21 @@ Important rules:
                 main.postDelayed({ finish(null) }, 150L)
             }
             is GeminiToolMapper.Action.Dispatch -> {
+                val isBack = action.method == "press_key" &&
+                    action.params.optString("key").lowercase() in setOf("back", "esc", "escape")
+                if (isBack) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastBackAt < BACK_COOLDOWN_MS) {
+                        sendToolResponse(id, name, true, "Already pressed back once. Stop and wait for the updated screen.")
+                        return
+                    }
+                    lastBackAt = now
+                }
                 main.post {
                     if (closed) return@post
                     owner.dispatch(action.method, action.params) { ok ->
                         if (ok && action.method in listOf("click", "drag", "type_text", "press_key")) {
-                            scheduleQuickFrame()
+                            scheduleQuickFrame(if (isBack) NAV_FRAME_DELAY_MS else ACTION_FRAME_DELAY_MS)
                         }
                         sendToolResponse(id, name, ok, if (ok) "ok" else "Action was blocked or screen changed")
                     }
@@ -334,9 +399,104 @@ Important rules:
         }
     }
 
-    private fun scheduleQuickFrame() {
+    private fun handleCallContact(id: String, name: String, query: String) {
+        if (owner.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            sendToolResponse(id, name, false, "Contacts permission not granted. Tell the user to open DOT Settings and tap Contacts & calling.")
+            return
+        }
+        val contacts = queryContacts()
+        val match = GeminiToolMapper.matchContact(query, contacts)
+        if (match == null) {
+            sendToolResponse(id, name, false, "Contact '$query' not found in Contacts.")
+            return
+        }
+        val cleaned = match.phone.replace(Regex("[^+0-9*#]"), "")
+        if (cleaned.isEmpty()) {
+            sendToolResponse(id, name, false, "No valid phone number for ${match.name}.")
+            return
+        }
+        val canDirectCall = owner.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        main.post {
+            if (closed) return@post
+            val intentAction = if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            val ok = runCatching {
+                val callIntent = Intent(intentAction, Uri.parse("tel:$cleaned"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ax.startActivity(callIntent)
+                true
+            }.getOrDefault(false)
+            if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+            val msg = when {
+                !ok -> "Could not start call to ${match.name}."
+                canDirectCall -> "Calling ${match.name}."
+                else -> "Opened dialer for ${match.name}. Ask the user to grant Calling permission in DOT Settings for direct calling."
+            }
+            sendToolResponse(id, name, ok, msg)
+        }
+    }
+
+    private fun queryContacts(): List<GeminiToolMapper.ContactEntry> {
+        val list = ArrayList<GeminiToolMapper.ContactEntry>()
+        runCatching {
+            owner.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext() && list.size < 2000) {
+                    val cname = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                    val num = if (numIdx >= 0) cursor.getString(numIdx)?.trim().orEmpty() else ""
+                    if (cname.isNotEmpty() && num.isNotEmpty()) {
+                        list.add(GeminiToolMapper.ContactEntry(cname, num))
+                    }
+                }
+            }
+        }
+        return list
+    }
+
+    private fun handleMediaControl(id: String, name: String, action: String) {
+        val mgr = audioManager
+        if (mgr == null) {
+            sendToolResponse(id, name, false, "Audio manager unavailable")
+            return
+        }
+        val ok = runCatching {
+            when (action) {
+                "volume_up" -> { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); true }
+                "volume_down" -> { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); true }
+                "mute" -> { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI); true }
+                else -> {
+                    val keyCode = when (action) {
+                        "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                        "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                        "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                        "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                        else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    }
+                    // Temporarily release focus so players like YouTube/Reels accept the media key immediately.
+                    if (action == "play" || action == "play_pause") abandonDuckFocus()
+                    val now = SystemClock.uptimeMillis()
+                    mgr.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                    mgr.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+                    true
+                }
+            }
+        }.getOrDefault(false)
+        if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+        sendToolResponse(id, name, ok, if (ok) "Media action '$action' sent" else "Failed to send media action")
+    }
+
+    private fun scheduleQuickFrame(delayMs: Long = ACTION_FRAME_DELAY_MS) {
         lastFrameHash = 0L
-        forceNextFrameAt = SystemClock.elapsedRealtime() + ACTION_FRAME_DELAY_MS
+        forceNextFrameAt = SystemClock.elapsedRealtime() + delayMs
     }
 
     private fun sendToolResponse(id: String, name: String, ok: Boolean, detail: String) {
@@ -387,7 +547,7 @@ Important rules:
             pm.queryIntentActivities(intent, 0).mapNotNull { info ->
                 val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
                 if (pkg == owner.packageName) return@mapNotNull null
-                val label = info.loadLabel(pm)?.toString()?.trim().orEmpty()
+                val label = info.loadLabel(pm).toString().trim()
                 if (label.isEmpty()) return@mapNotNull null
                 GeminiToolMapper.InstalledApp(label, pkg)
             }.distinctBy { it.packageName }

@@ -126,4 +126,41 @@ class GeminiToolMapperTest {
             GeminiToolMapper.map("open_app", JSONObject().put("name", "   "), 0L, 0, 0) is GeminiToolMapper.Action.Invalid
         )
     }
+
+    @Test
+    fun matchesContactsByExactFirstWordAndPartial() {
+        val contacts = listOf(
+            GeminiToolMapper.ContactEntry("Rahul Sharma", "+919876543210"),
+            GeminiToolMapper.ContactEntry("Mummy", "+919811111111"),
+            GeminiToolMapper.ContactEntry("Akash Office", "+919822222222")
+        )
+        assertEquals("+919811111111", GeminiToolMapper.matchContact("mummy", contacts)?.phone)
+        assertEquals("+919876543210", GeminiToolMapper.matchContact("rahul", contacts)?.phone)
+        assertEquals("+919822222222", GeminiToolMapper.matchContact("office", contacts)?.phone)
+        assertNull(GeminiToolMapper.matchContact("unknownperson", contacts))
+    }
+
+    @Test
+    fun mapsMediaControlTapTextAndPullDownScroll() {
+        assertEquals(
+            GeminiToolMapper.Action.MediaControl("pause"),
+            GeminiToolMapper.map("media_control", JSONObject().put("action", "pause"), 0L, 0, 0)
+        )
+        assertTrue(
+            GeminiToolMapper.map("media_control", JSONObject().put("action", "explode"), 0L, 0, 0) is GeminiToolMapper.Action.Invalid
+        )
+        val tapText = GeminiToolMapper.map("tap_text", JSONObject().put("text", "Rahul"), 0L, 0, 0)
+            as GeminiToolMapper.Action.TapText
+        assertEquals("Rahul", tapText.query)
+
+        val pullDown = GeminiToolMapper.map("scroll", JSONObject().put("direction", "pull_down"), 1L, 540, 1000)
+            as GeminiToolMapper.Action.Dispatch
+        assertTrue(pullDown.params.getInt("from_y") < pullDown.params.getInt("to_y"))
+        assertEquals(380L, pullDown.params.getLong("duration_ms"))
+
+        assertEquals(
+            GeminiToolMapper.Action.OpenNotifications,
+            GeminiToolMapper.map("press_key", JSONObject().put("key", "notifications"), 0L, 0, 0)
+        )
+    }
 }

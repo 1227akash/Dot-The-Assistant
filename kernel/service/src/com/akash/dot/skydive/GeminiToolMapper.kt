@@ -4,14 +4,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-/** Maps Gemini Live normalized (0..1000) tool calls to DOT's local Accessibility & app actions. */
+/** Maps Gemini Live normalized (0..1000) tool calls to DOT's local Accessibility, media, app & calling actions. */
 internal object GeminiToolMapper {
     data class InstalledApp(val label: String, val packageName: String)
+    data class ContactEntry(val name: String, val phone: String)
 
     sealed class Action {
         data class Dispatch(val method: String, val params: JSONObject) : Action()
+        data class TapText(val query: String, val longPress: Boolean) : Action()
+        object ListScreenElements : Action()
         object ListApps : Action()
         data class OpenApp(val query: String) : Action()
+        data class CallContact(val query: String) : Action()
+        data class MediaControl(val action: String) : Action()
+        object OpenNotifications : Action()
         object GoHome : Action()
         object EndSession : Action()
         data class Invalid(val reason: String) : Action()
@@ -28,38 +34,59 @@ internal object GeminiToolMapper {
         return ((clamped / 1000.0) * (size - 1)).roundToInt().coerceIn(0, size - 1)
     }
 
+    private fun compact(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+
     /** Smart fuzzy lookup for finding installed apps by spoken name (case-insensitive, spaces stripped). */
     fun matchApp(query: String, apps: List<InstalledApp>): InstalledApp? {
         val q = query.trim().lowercase()
         if (q.isEmpty() || apps.isEmpty()) return null
-        val qCompact = q.replace(Regex("[^a-z0-9]"), "")
+        val qCompact = compact(q)
 
-        // 1. Exact label match
         apps.firstOrNull { it.label.lowercase() == q }?.let { return it }
-        // 2. Compact exact match (e.g. "whats app" -> "WhatsApp")
         if (qCompact.isNotEmpty()) {
-            apps.firstOrNull { it.label.lowercase().replace(Regex("[^a-z0-9]"), "") == qCompact }?.let { return it }
+            apps.firstOrNull { compact(it.label) == qCompact }?.let { return it }
         }
-        // 3. Prefix match on label
         apps.firstOrNull { it.label.lowercase().startsWith(q) }?.let { return it }
-        // 4. Contains match on label
         apps.filter { it.label.lowercase().contains(q) }
             .minByOrNull { it.label.length }?.let { return it }
-        // 5. Compact contains match (handles "playstore", "googlemaps", etc.)
         if (qCompact.length >= 3) {
-            apps.filter { it.label.lowercase().replace(Regex("[^a-z0-9]"), "").contains(qCompact) }
+            apps.filter { compact(it.label).contains(qCompact) }
                 .minByOrNull { it.label.length }?.let { return it }
-        }
-        // 6. Package name match (e.g. "chrome", "instagram", "youtube")
-        if (qCompact.length >= 3) {
             apps.filter { it.packageName.lowercase().contains(qCompact) }
                 .minByOrNull { it.packageName.length }?.let { return it }
         }
         return null
     }
 
+    /** Smart fuzzy lookup for finding a contact by spoken name. */
+    fun matchContact(query: String, contacts: List<ContactEntry>): ContactEntry? {
+        val q = query.trim().lowercase()
+        if (q.isEmpty() || contacts.isEmpty()) return null
+        val qCompact = compact(q)
+
+        // 1. Exact full name
+        contacts.firstOrNull { it.name.lowercase() == q }?.let { return it }
+        // 2. Compact exact name
+        if (qCompact.isNotEmpty()) {
+            contacts.firstOrNull { compact(it.name) == qCompact }?.let { return it }
+        }
+        // 3. Exact first/last word match (e.g. "rahul" -> "Rahul Sharma")
+        contacts.firstOrNull { entry ->
+            entry.name.lowercase().split(Regex("\\s+")).any { it == q }
+        }?.let { return it }
+        // 4. Prefix match
+        contacts.firstOrNull { it.name.lowercase().startsWith(q) }?.let { return it }
+        // 5. Contains match (prefer shortest name)
+        contacts.filter { it.name.lowercase().contains(q) }
+            .minByOrNull { it.name.length }?.let { return it }
+        if (qCompact.length >= 3) {
+            contacts.filter { compact(it.name).contains(qCompact) }
+                .minByOrNull { it.name.length }?.let { return it }
+        }
+        return null
+    }
+
     fun map(name: String, args: JSONObject, epoch: Long, frameW: Int, frameH: Int): Action {
-        // App launch & session tools do not require a screen frame.
         when (name) {
             "list_apps" -> return Action.ListApps
             "open_app" -> {
@@ -67,17 +94,35 @@ internal object GeminiToolMapper {
                 return if (appName.isEmpty()) Action.Invalid("App name is required")
                 else Action.OpenApp(appName)
             }
+            "call_contact" -> {
+                val contactName = args.optString("name", "").trim()
+                return if (contactName.isEmpty()) Action.Invalid("Contact name is required")
+                else Action.CallContact(contactName)
+            }
+            "media_control" -> {
+                val act = args.optString("action", "").trim().lowercase()
+                val valid = setOf("play_pause", "pause", "play", "next", "previous", "volume_up", "volume_down", "mute")
+                return if (act in valid) Action.MediaControl(act)
+                else Action.Invalid("Invalid media action: $act")
+            }
+            "tap_text" -> {
+                val text = args.optString("text", "").trim()
+                return if (text.isEmpty()) Action.Invalid("text is required")
+                else Action.TapText(text, args.optBoolean("long_press", false))
+            }
+            "get_screen_elements" -> return Action.ListScreenElements
             "end_session" -> return Action.EndSession
             "press_key" -> {
                 val raw = args.optString("key").lowercase()
-                if (raw == "home") return Action.GoHome
-                if (raw in setOf("all_apps", "apps", "spotlight")) {
-                    return Action.Dispatch("press_key", JSONObject().put("input_window", epoch).put("key", "spotlight"))
+                return when (raw) {
+                    "home" -> Action.GoHome
+                    "notifications", "notification_shade", "shade" -> Action.OpenNotifications
+                    "all_apps", "apps", "spotlight" ->
+                        Action.Dispatch("press_key", JSONObject().put("input_window", epoch).put("key", "spotlight"))
+                    "back", "esc", "escape", "enter", "return", "backspace", "delete", "tab" ->
+                        Action.Dispatch("press_key", JSONObject().put("input_window", epoch).put("key", raw))
+                    else -> Action.Invalid("Unsupported key: $raw")
                 }
-                if (raw in setOf("back", "esc", "escape", "enter", "return", "backspace", "delete", "tab")) {
-                    return Action.Dispatch("press_key", JSONObject().put("input_window", epoch).put("key", raw))
-                }
-                return Action.Invalid("Unsupported key: $raw")
             }
             "type_text" -> {
                 val text = args.optString("text", "")
@@ -125,19 +170,24 @@ internal object GeminiToolMapper {
                         .put("from_y", fy)
                         .put("to_x", tx)
                         .put("to_y", ty)
+                        .put("duration_ms", 380L)
                 )
             }
             "scroll" -> {
                 val cx = frameW / 2
                 val cy = frameH / 2
-                val dx = (frameW * 0.30).roundToInt()
-                val dy = (frameH * 0.32).roundToInt()
+                val topY = (frameH * 0.24).roundToInt()
+                val botY = (frameH * 0.76).roundToInt()
+                val leftX = (frameW * 0.16).roundToInt()
+                val rightX = (frameW * 0.84).roundToInt()
                 val (fx, fy, tx, ty) = when (args.optString("direction").lowercase()) {
-                    "down" -> listOf(cx, (cy + dy).coerceAtMost(frameH - 1), cx, (cy - dy).coerceAtLeast(0))
-                    "up" -> listOf(cx, (cy - dy).coerceAtLeast(0), cx, (cy + dy).coerceAtMost(frameH - 1))
-                    "right" -> listOf((cx + dx).coerceAtMost(frameW - 1), cy, (cx - dx).coerceAtLeast(0), cy)
-                    "left" -> listOf((cx - dx).coerceAtLeast(0), cy, (cx + dx).coerceAtMost(frameW - 1), cy)
-                    else -> return Action.Invalid("direction must be up, down, left, or right")
+                    // Content scroll down / next reel: finger moves UP (bot -> top)
+                    "down" -> listOf(cx, botY, cx, topY)
+                    // Content scroll up / previous reel: finger moves DOWN (top -> bot)
+                    "up", "pull_down" -> listOf(cx, topY, cx, botY)
+                    "right" -> listOf(rightX, cy, leftX, cy)
+                    "left" -> listOf(leftX, cy, rightX, cy)
+                    else -> return Action.Invalid("direction must be up, down, pull_down, left, or right")
                 }
                 Action.Dispatch(
                     "drag",
@@ -147,6 +197,7 @@ internal object GeminiToolMapper {
                         .put("from_y", fy)
                         .put("to_x", tx)
                         .put("to_y", ty)
+                        .put("duration_ms", 380L)
                 )
             }
             "draw_highlight" -> {
@@ -168,22 +219,43 @@ internal object GeminiToolMapper {
     }
 
     fun functionDeclarations(): JSONArray = JSONArray()
-        .put(fn("open_app", "Directly find and open an installed app by its name (ALWAYS prefer this over searching the home screen).", JSONObject()
+        .put(fn("open_app", "Directly find and open an installed app by its name. ALWAYS prefer this over swiping the home screen.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("name", JSONObject().put("type", "STRING").put("description", "App name such as YouTube, WhatsApp, Instagram, Settings, Chrome, Camera")))
             .put("required", JSONArray().put("name"))))
-        .put(fn("list_apps", "List installed launchable app names on this phone if open_app could not find an app.", JSONObject()
+        .put(fn("list_apps", "List installed launchable app names if open_app could not find an app.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject())))
-        .put(fn("tap", "Tap on the Android screen at normalized coordinates (0..1000).", JSONObject()
+        .put(fn("call_contact", "Find a contact by name in the phone's Contacts list and place a phone call to them.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("name", JSONObject().put("type", "STRING").put("description", "Contact display name spoken by the user, e.g. Mummy, Rahul, Bhai")))
+            .put("required", JSONArray().put("name"))))
+        .put(fn("media_control", "Control playing video or music (YouTube, Reels, Spotify, etc.). ALWAYS use this to play/pause/skip/volume instead of tapping the video.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("action", JSONObject().put("type", "STRING")
+                    .put("enum", JSONArray().put("play_pause").put("pause").put("play").put("next").put("previous").put("volume_up").put("volume_down").put("mute"))
+                    .put("description", "Media action")))
+            .put("required", JSONArray().put("action"))))
+        .put(fn("tap_text", "Find an exact chat name, button, contact, or visible text on the screen and tap its exact center. ALWAYS prefer this over tap(x,y) when opening a specific chat or tapping a labeled button.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("text", JSONObject().put("type", "STRING").put("description", "Exact visible text or button label to tap"))
+                .put("long_press", JSONObject().put("type", "BOOLEAN").put("description", "Set true for long press")))
+            .put("required", JSONArray().put("text"))))
+        .put(fn("get_screen_elements", "Read exact visible text labels and their normalized (0..1000) center coordinates from the current screen.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject())))
+        .put(fn("tap", "Tap at normalized coordinates (0..1000). Use only when the target has no text label (prefer tap_text first).", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("x", numProp("Horizontal coordinate from 0 (left) to 1000 (right)"))
                 .put("y", numProp("Vertical coordinate from 0 (top) to 1000 (bottom)"))
                 .put("long_press", JSONObject().put("type", "BOOLEAN").put("description", "Set true for a long press")))
             .put("required", JSONArray().put("x").put("y"))))
-        .put(fn("swipe", "Swipe or drag on the screen using normalized coordinates (0..1000).", JSONObject()
+        .put(fn("swipe", "Swipe or drag using normalized coordinates (0..1000).", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("from_x", numProp("Start X (0..1000)"))
@@ -191,23 +263,23 @@ internal object GeminiToolMapper {
                 .put("to_x", numProp("End X (0..1000)"))
                 .put("to_y", numProp("End Y (0..1000)")))
             .put("required", JSONArray().put("from_x").put("from_y").put("to_x").put("to_y"))))
-        .put(fn("scroll", "Scroll the current view up, down, left, or right.", JSONObject()
+        .put(fn("scroll", "Scroll the screen smoothly. Use down to move further down a feed/page or next reel; up/pull_down to move back up or pull to refresh.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("direction", JSONObject().put("type", "STRING")
-                    .put("enum", JSONArray().put("up").put("down").put("left").put("right"))
-                    .put("description", "Content direction to scroll toward (down reveals lower content).")))
+                    .put("enum", JSONArray().put("up").put("down").put("pull_down").put("left").put("right"))
+                    .put("description", "Scroll direction")))
             .put("required", JSONArray().put("direction"))))
         .put(fn("type_text", "Type text into the currently focused editable field.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("text", JSONObject().put("type", "STRING").put("description", "Text to insert")))
             .put("required", JSONArray().put("text"))))
-        .put(fn("press_key", "Press a navigation or editing key.", JSONObject()
+        .put(fn("press_key", "Press a navigation or editing key. Call back ONLY ONCE per request and wait for the fresh screenshot.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("key", JSONObject().put("type", "STRING")
-                    .put("enum", JSONArray().put("back").put("home").put("all_apps").put("enter").put("backspace").put("delete").put("tab"))
+                    .put("enum", JSONArray().put("back").put("home").put("notifications").put("all_apps").put("enter").put("backspace").put("delete").put("tab"))
                     .put("description", "Key name")))
             .put("required", JSONArray().put("key"))))
         .put(fn("draw_highlight", "Place a visual highlight or short caption on the screen without tapping.", JSONObject()

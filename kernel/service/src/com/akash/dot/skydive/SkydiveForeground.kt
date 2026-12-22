@@ -135,6 +135,19 @@ class SkydiveForeground : android.app.Service() {
         if (active === this) controls?.announce(text)
     }
 
+    internal fun screenBounds(): Rect? = if (::screen.isInitialized) Rect(screen) else null
+
+    internal fun tapExactScreen(x: Int, y: Int, longPress: Boolean, done: (Boolean) -> Unit) {
+        if (active !== this) return done(false)
+        observe()
+        if (target == null || !::screen.isInitialized) return done(false)
+        val params = JSONObject()
+            .put("x", x)
+            .put("y", y)
+            .put("mouse_button", if (longPress) "right" else "left")
+        gesture?.apply("click", params, screen.width(), screen.height(), done) ?: done(false)
+    }
+
     private fun captureSize() = GeminiToolMapper.captureSize(screen.width(), screen.height())
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -197,9 +210,9 @@ class SkydiveForeground : android.app.Service() {
         val sameOrientation = w > 0 && h > 0 && ((w > h) == (screen.width() > screen.height()))
         // Allow gestures when a valid non-sensitive window is active at matching orientation,
         // so fleeting animations/toasts don't drop legitimate taps.
-        val isGesture = method == "click" || method == "drag"
+        val isGesture = method == "click" || method == "drag" || method == "press_key"
         if (!isGesture && p.optLong("input_window", -1) != generation) return done(false)
-        if (!sameOrientation) return done(false)
+        if ((method == "click" || method == "drag") && !sameOrientation) return done(false)
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {

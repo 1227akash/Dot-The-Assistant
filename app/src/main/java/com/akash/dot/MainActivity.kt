@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
                 this,
                 initialVoiceOn = gemini.voiceOutputEnabled,
                 initialCaptionsOn = gemini.captionsEnabled,
+                initialCallingGranted = hasCallingPermissions(),
                 initialColor = gemini.logoColor,
                 back = { show(Page.HOME) },
                 onVoiceToggle = { enabled ->
@@ -138,6 +139,7 @@ class MainActivity : ComponentActivity() {
                     gemini.captionsEnabled = enabled
                     SkydiveForeground.active?.setCaptionsEnabled(enabled)
                 },
+                onRequestCalling = { requestCallingPermissions() },
                 onColorPick = { color ->
                     gemini.logoColor = color
                     runCatching { GeminiConfig.applyLauncherIcon(this, color) }
@@ -381,6 +383,17 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
+    private fun hasCallingPermissions(): Boolean =
+        checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestCallingPermissions() {
+        requestPermissions(
+            arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE),
+            CALLING
+        )
+    }
+
     private fun requestVoicePermissions() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE)
@@ -399,6 +412,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, names, grants)
+        if (code == CALLING) {
+            if (page == Page.SETTINGS) show(Page.SETTINGS, rebuild = true)
+            return
+        }
         if (code != MICROPHONE || !pendingStart) return
         if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) share()
         else {
@@ -465,6 +482,7 @@ class MainActivity : ComponentActivity() {
 
         private const val MICROPHONE = 1
         private const val SCREEN = 2
+        private const val CALLING = 3
         private var visible: MainActivity? = null
         private var message = ""
 

@@ -12,6 +12,9 @@
     <string name="voice_output_desc">Speak replies out loud. Turn off for quiet mode.</string>
     <string name="captions_title">Captions</string>
     <string name="captions_desc">Show DOT\'s text replies on screen when voice is off.</string>
+    <string name="calling_title">Contacts &amp; calling</string>
+    <string name="calling_desc_off">Tap to allow calling contacts by name.</string>
+    <string name="calling_desc_on">Enabled — ask DOT to call anyone by name.</string>
     <string name="logo_color_title">DOT logo color</string>
     <string name="logo_color_desc">Choose your launcher icon and accent color.</string>
     <string name="logo_color_applied">DOT logo updated. Your home screen icon may take a moment to refresh.</string>

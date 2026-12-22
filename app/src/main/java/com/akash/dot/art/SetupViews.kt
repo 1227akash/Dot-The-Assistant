@@ -513,10 +513,12 @@ internal class SettingsView(
     context: Context,
     initialVoiceOn: Boolean,
     initialCaptionsOn: Boolean,
+    initialCallingGranted: Boolean,
     initialColor: GeminiConfig.LogoColor,
     back: () -> Unit,
     onVoiceToggle: (Boolean) -> Unit,
     onCaptionsToggle: (Boolean) -> Unit,
+    onRequestCalling: () -> Unit,
     onColorPick: (GeminiConfig.LogoColor) -> Unit,
     onChangeKey: () -> Unit,
     onRemoveKey: () -> Unit
@@ -564,7 +566,33 @@ internal class SettingsView(
             context.getString(R.string.captions_title),
             context.getString(R.string.captions_desc),
             captionsSwitch
-        ), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(16) })
+        ), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
+
+        // Contacts & calling permission card
+        val callingDesc = context.getString(
+            if (initialCallingGranted) R.string.calling_desc_on else R.string.calling_desc_off
+        )
+        val callingCard = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(20), context.dp(16), context.dp(18), context.dp(16))
+            background = cardBackground()
+            val textCol = LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(context.label(context.getString(R.string.calling_title), size = 17, color = ink, weight = 600).apply {
+                    gravity = Gravity.START
+                }, MATCH_PARENT, WRAP_CONTENT)
+                addView(context.label(callingDesc, size = 13, color = if (initialCallingGranted) 0xff22c55e.toInt() else muted).apply {
+                    gravity = Gravity.START
+                }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
+            }
+            addView(textCol, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) })
+            addView(context.label(if (initialCallingGranted) "On" else "Allow", size = 14,
+                color = if (initialCallingGranted) 0xff22c55e.toInt() else 0xff67b3ff.toInt(), weight = 600),
+                WRAP_CONTENT, WRAP_CONTENT)
+            if (!initialCallingGranted) setOnClickListener { onRequestCalling() }
+        }
+        addView(callingCard, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(16) })
 
         // Logo color picker card (2 rows × 3 columns so every color fits cleanly on all phones)
         val colorCard = LinearLayout(context).apply {

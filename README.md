@@ -2,16 +2,18 @@
 
 An Android voice & screen assistant powered by the **Gemini Live API** (`gemini-4-live`) — free for anyone with a Google AI Studio API key (no ChatGPT Pro subscription required).
 
-**[Download Latest Release (v1.1.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
+**[Download Latest Release (v1.2.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
 
 ## Features
 
-- **Smooth Gemini Live voice + Reel/video ducking** — jitter-buffered 24 kHz audio output (`THREAD_PRIORITY_URGENT_AUDIO`), hardware echo cancellation & noise suppression, and automatic `AudioFocus` ducking (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`) so DOT hears your commands even when Reels/YouTube play loudly.
-- **Direct app finder & reliable taps** — new `open_app` / `list_apps` tools with smart fuzzy matching launch any installed app instantly, plus improved 75 ms tap duration and flicker-safe gesture dispatch.
-- **Fast responses** — `thinkingLevel: MINIMAL`, fast VAD end-of-speech detection, 40 ms mic streaming chunks, duplicate-frame skipping, and immediate post-action screenshots.
+- **Smooth Gemini Live voice + Reel/video control** — jitter-buffered 24 kHz audio output (`THREAD_PRIORITY_URGENT_AUDIO`), hardware echo cancellation & noise suppression, automatic `AudioFocus` ducking while listening, and native **`media_control`** (`play_pause`, `pause`, `play`, `next`, `previous`, `volume_up`, `volume_down`, `mute`).
+- **Exact screen tapping & chat opening** — new **`tap_text(text)`** and **`get_screen_elements()`** Accessibility node tools tap the exact center of any chat row, contact, or button (never the chat above/below!).
+- **Call contacts by name** — new **`call_contact(name)`** tool with fuzzy name matching (enable once in **Settings → Contacts & calling**; falls back to dialer if direct-call permission isn't granted).
+- **Direct app finder, smooth scroll & single-press Back** — `open_app` / `list_apps` fuzzy app launcher, longer smooth `380 ms` swipes (`52%` height) + `notifications` action, and `1.2 s` cooldown so saying "back" once presses Back **exactly once**.
 - **Settings** — open **••• → Settings** to:
   - Toggle **Assistant voice ON/OFF**.
   - Toggle **Captions ON/OFF** when assistant voice is off.
+  - Grant **Contacts & calling** permission for calling by name.
   - Switch **DOT logo color** across 6 adaptive launcher icons (`Blue`, `Emerald`, `Violet`, `Coral`, `Amber`, `Rose`) in a clean 2×3 grid.
   - Change or remove your encrypted **Gemini API key**.
 - **Same sleek UI & controls layout** — interactive foil-pouch intro, setup guide, Home circle button, Quick Settings tile, Home Screen widget, floating cursor, highlights, and Accessibility safety guards.
