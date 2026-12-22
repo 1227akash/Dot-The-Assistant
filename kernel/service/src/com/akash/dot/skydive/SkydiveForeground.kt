@@ -42,6 +42,7 @@ class SkydiveForeground : android.app.Service() {
     private var serial = 0L
     private var w = 0
     private var h = 0
+    private var lastCaptureSize: Pair<Int, Int>? = null
     private var count = 0
     // Use the encoder clock. Main-thread delivery can batch several callbacks.
     private var secondStart = 0L
@@ -88,8 +89,10 @@ class SkydiveForeground : android.app.Service() {
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
             check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            val initialSize = captureSize()
+            lastCaptureSize = initialSize
             peer = GeminiSession(
-                this, ax, projection, captureSize(), apiKey,
+                this, ax, projection, initialSize, apiKey,
                 config.voiceOutputEnabled, config.captionsEnabled
             ).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
@@ -162,12 +165,14 @@ class SkydiveForeground : android.app.Service() {
         val next = runCatching { ax.target() }.getOrNull()
         if (!resized && target == next) return
         if (resized) {
-            // The gesture mapper shares this Rect. Invalidate old coordinates even
-            // when the same app and focused view survive rotation.
             screen.set(bounds)
-            w = 0
-            h = 0
-            peer?.resize(captureSize())
+            val nextSize = captureSize()
+            if (nextSize != lastCaptureSize) {
+                lastCaptureSize = nextSize
+                w = 0
+                h = 0
+                peer?.resize(nextSize)
+            }
         }
         controls?.targetChanged(next != null)
         target = next
@@ -181,13 +186,10 @@ class SkydiveForeground : android.app.Service() {
     }
 
     fun frame(epoch: Long, stamp: Long, width: Int, height: Int): Boolean {
-        if (active !== this || epoch != generation || epoch < 0) return false
-        // The encoder can still have a picture from the previous orientation queued.
+        if (active !== this || epoch < 0) return false
+        // Ignore stale frames queued from the previous orientation during rotation.
         if ((width > height) != (screen.width() > screen.height())) return false
-        if (w != 0 && (w != width || h != height)) {
-            end("Video resolution changed")
-            return false
-        }
+        // Seamlessly accept updated dimensions on fullscreen/split-screen transitions.
         w = width
         h = height
         if (stamp - secondStart >= 1000) {

@@ -797,11 +797,10 @@ Important rules:
         return h xor bytes.size.toLong()
     }
 
-    private fun createDisplay(w: Int, h: Int, handler: Handler) {
+    private fun makeImageReader(w: Int, h: Int, handler: Handler): ImageReader {
         val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-        imageReader = reader
         reader.setOnImageAvailableListener({ ir ->
-            val image = ir.acquireLatestImage() ?: return@setOnImageAvailableListener
+            val image = runCatching { ir.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
             try {
                 val now = SystemClock.elapsedRealtime()
                 val epoch = owner.generation
@@ -814,11 +813,12 @@ Important rules:
                 val pixelStride = plane.pixelStride
                 val rowStride = plane.rowStride
                 val rowPadding = rowStride - pixelStride * image.width
-                val bitmap = Bitmap.createBitmap(
-                    image.width + rowPadding / pixelStride,
-                    image.height,
-                    Bitmap.Config.ARGB_8888
-                )
+                val bitmapWidth = image.width + rowPadding / pixelStride
+                if (bitmapWidth <= 0 || image.height <= 0) {
+                    sendingFrame.set(false)
+                    return@setOnImageAvailableListener
+                }
+                val bitmap = Bitmap.createBitmap(bitmapWidth, image.height, Bitmap.Config.ARGB_8888)
                 bitmap.copyPixelsFromBuffer(plane.buffer)
                 val cropped = if (bitmap.width != image.width || bitmap.height != image.height) {
                     Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height).also { bitmap.recycle() }
@@ -857,10 +857,15 @@ Important rules:
             } catch (_: Exception) {
                 sendingFrame.set(false)
             } finally {
-                image.close()
+                runCatching { image.close() }
             }
         }, handler)
+        return reader
+    }
 
+    private fun createDisplay(w: Int, h: Int, handler: Handler) {
+        val reader = makeImageReader(w, h, handler)
+        imageReader = reader
         val density = owner.resources.displayMetrics.densityDpi
         virtualDisplay = projection?.createVirtualDisplay(
             "DOT-screen",
@@ -874,21 +879,36 @@ Important rules:
         )
     }
 
+    /** Reuses the existing VirtualDisplay via resize() + setSurface() so Android 14-17
+     * never kills the session during fullscreen video rotation or split-screen transitions. */
     fun resize(next: Pair<Int, Int>) {
-        if (closed || next == size) return
-        size = next
+        val safeW = maxOf(240, next.first and 1.inv())
+        val safeH = maxOf(240, next.second and 1.inv())
+        val targetSize = safeW to safeH
+        if (closed || targetSize == size) return
+        size = targetSize
         val handler = captureHandler ?: return
         handler.post {
             if (closed) return@post
-            runCatching { virtualDisplay?.release() }
-            runCatching { imageReader?.close() }
-            virtualDisplay = null
-            imageReader = null
-            lastFrameW = 0
-            lastFrameH = 0
-            lastFrameHash = 0L
-            runCatching { createDisplay(next.first, next.second, handler) }
-                .onFailure { finish("Screen resize failed") }
+            val vd = virtualDisplay ?: return@post
+            val oldReader = imageReader
+            runCatching {
+                val density = owner.resources.displayMetrics.densityDpi
+                val newReader = makeImageReader(safeW, safeH, handler)
+                vd.setSurface(newReader.surface)
+                vd.resize(safeW, safeH, density)
+                imageReader = newReader
+                lastFrameW = 0
+                lastFrameH = 0
+                lastFrameHash = 0L
+                sendingFrame.set(false)
+                scheduleQuickFrame(300L)
+                // Delay closing the old reader slightly so any in-flight buffer finishes cleanly.
+                handler.postDelayed({ runCatching { oldReader?.close() } }, 120L)
+            }.onFailure { err ->
+                sendingFrame.set(false)
+                Log.w("DOT", "Non-fatal screen resize error: ${err.javaClass.simpleName}: ${err.message}")
+            }
         }
     }
 

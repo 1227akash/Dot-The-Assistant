@@ -2,7 +2,7 @@
 
 An Android voice & screen assistant powered by the **Gemini Live API** (`gemini-4-live`) — free for anyone with a Google AI Studio API key (no ChatGPT Pro subscription required).
 
-**[Download Latest Release (v1.2.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
+**[Download Latest Release (v1.2.1)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — standalone Android APK for 32-bit and 64-bit ARM phones running **Android 13 or later** (no PC or backend server needed).
 
 ## Features
 
