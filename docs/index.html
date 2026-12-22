@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#020510">
+<title>Dot — Your Android voice assistant by Akash</title>
+<meta name="description" content="Use your voice to open apps, draft messages and navigate your Android screen with Dot. Explore the demo, setup and privacy controls.">
+<meta property="og:title" content="Meet Dot. Your Android voice assistant.">
+<meta property="og:image" content="https://1227akash.github.io/Dot-The-Assistant/banner.webp">
+<meta property="og:description" content="A voice and screen assistant for Android, made by Akash.">
+<link rel="icon" href="dot.png"><link rel="preload" href="wave.webp" as="image">
+<link rel="stylesheet" href="style.css"><script defer src="motion.js"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to overview</a>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+<symbol id="android" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 18a11 11 0 0 1 22 0Z"/><path d="M7.5 9 5 5m11.5 4L19 5"/><g fill="#0a1022" stroke="none"><circle cx="7" cy="14" r="1.15"/><circle cx="17" cy="14" r="1.15"/></g></symbol>
+</defs></svg>
+<main>
+<section class="hero" id="top">
+<div class="sky"></div><canvas aria-hidden="true"></canvas>
+<header class="wrap"><a class="logo" href="#top"><img src="dot.png" alt="" width="40" height="40">Dot</a>
+<nav id="nav"><a href="#overview">Overview</a><a href="#features">Features</a><a href="#privacy">Privacy</a><a href="#setup">Setup</a></nav>
+<div class="right"><a class="source" href="https://github.com/1227akash/Dot-The-Assistant">GitHub <svg><use href="#arrow"/></svg></a><button class="menu" aria-expanded="false" aria-controls="nav" aria-label="Toggle navigation"><span></span><span></span></button></div></header>
+<div class="stage wrap"><div class="heroText">
+<div class="eyebrow"><svg><use href="#android"/></svg> Android 13+ <i></i> v1.5.0</div>
+<h1>Meet <em>Dot.</em></h1>
+<p>Your voice assistant for Android. Open apps, write messages and get help with what’s on your screen.</p>
+<div class="actions"><a class="btn" href="https://github.com/1227akash/Dot-The-Assistant/releases/latest"><svg><use href="#down"/></svg>Download APK</a><a class="btn ghost" href="#overview"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4Q6 2 8 3L21 11Q23 12 21 13L8 21Q6 22 6 20Z"/></svg>Try the demo</a></div>
+</div>
+<div class="orbit" aria-hidden="true"><div class="ring"></div><div class="ring second"></div><div class="ring third"></div><div class="mascot"><img src="dot.png" alt=""></div><div class="echo"></div></div></div>
+<div class="bottom wrap"><a href="#overview"><span>↓</span> Scroll to explore</a><span class="by">Made by <b>Akash</b></span></div>
+</section>
+<section class="wrap block split" id="overview">
+<div class="reveal">
+<div class="label">01 &nbsp; / &nbsp; Overview</div><h2>Just say <em>what you need.</em></h2>
+<p>Tap Start in Dot and speak in English, Hindi or Hinglish. Dot uses Gemini Live to understand your words and the screen you share.</p>
+<div class="demo"><div class="small">Interactive preview · No microphone</div><div class="options"><button aria-pressed="true">Message</button><button aria-pressed="false">Camera</button><button aria-pressed="false">Call</button></div>
+<div class="quote" aria-live="polite"><q>WhatsApp pe Riya ko likho, main 10 minute mein aa raha hoon.</q><p id="answer">Dot can open the chat and type your words in Roman Hinglish. Check the recipient and text before sending.</p></div></div>
+</div>
+<div class="device reveal"><div class="phone"><div class="phoneTop"><span>● &nbsp;DOT</span><span>•••</span></div><div class="screen"><button class="start" aria-label="Play the selected example"><img src="dot.png" alt=""><span>Start</span></button><div class="playback" hidden><div class="sound" aria-hidden="true">▏▎▍▎▏</div><strong></strong><button>Replay</button></div><small>Tap Start and speak naturally</small></div><div class="phoneFoot">Powered by Gemini Live<br>Built by Akash<br><span>DOT v1.5.0</span></div></div><div class="caption">App mockup · Tap Start to preview</div></div>
+</section>
+<section class="wrap block" id="features">
+<div class="reveal"><div class="label">02 &nbsp; / &nbsp; Features</div><h2>One voice. <em>Many shortcuts.</em></h2></div>
+<div class="grid">
+<article class="reveal"><svg viewBox="0 0 24 24"><path d="M2 11v2m4-6v10m4-14v18m4-15v12m4-10v8m4-6v4"/></svg><h3>Speak naturally</h3><p>Dictate a message in the language you use with friends. Turn off spoken replies and switch on captions when you need quiet.</p></article>
+<article class="reveal"><svg viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M9 9l3 9 2-4 4-2Z"/></svg><h3>Navigate by voice</h3><p>Ask Dot to open an app, scroll down, go back or tap a named button. Try “Open Maps” or “Show my notifications.”</p></article>
+<article class="reveal"><svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg><h3>Catch the moment</h3><p>Switch cameras, take a photo or find your latest screenshot. Camera and gallery controls depend on the app you use.</p></article>
+<article class="reveal"><svg viewBox="0 0 24 24"><path d="M4 3h5l1 6-3 2q2 4 6 6l2-3 6 1v5Q8 24 3 7Z"/></svg><h3>Call by name</h3><p>Say a contact’s name to start a call. With contacts access but no direct calling permission, Dot opens the dialer.</p></article>
+</div></section>
+<section id="privacy" class="block wrap split">
+<div class="reveal"><div class="label">03 &nbsp; / &nbsp; Privacy</div><h2>Know what <em>Dot can see.</em></h2><p>Dot can see shared screens and act on your phone. Check what’s visible before starting and stop the session before entering passwords, banking details or one-time codes.</p><a class="textLink" href="https://github.com/1227akash/Dot-The-Assistant">Review the source <svg><use href="#arrow"/></svg></a></div>
+<div class="faq reveal">
+<details open><summary>Where does my data go?</summary><p>During a live session, Dot sends microphone audio and shared screen images to Google’s Gemini Live API. Screen text and tool results may also be sent. The app needs an internet connection. <a href="https://ai.google.dev/gemini-api/terms">Read Google’s terms</a>.</p></details>
+<details><summary>How is my key protected?</summary><p>Dot encrypts the saved key on your device using Android Keystore. It uses the key to connect to Google. Change or remove it in Settings. This website never asks for your key.</p></details>
+<details><summary>Why does it need Accessibility?</summary><p>DOT Controls can read on-screen content, tap and type. Only enable it if you trust this access. Grant contacts, calls and media access only for features you use. Revoke access in Android Settings.</p></details>
+<details><summary>How do I keep control?</summary><p>AI can select the wrong item. Check calls, messages and file changes carefully. Tap Stop to end a session. Install updates from Akash’s GitHub releases and review Android’s security warnings.</p></details>
+</div></section>
+<section class="block wrap" id="setup">
+<div class="reveal"><div class="label">04 &nbsp; / &nbsp; Setup</div><h2>Ready to <em>get started?</em></h2></div>
+<ol class="steps reveal"><li><h3>Install Dot</h3><p>Download the APK from GitHub Releases on an Android 13+ ARM phone. Open the file and review the installer prompts.</p></li><li><h3>Add your key</h3><p>Open the pouch in Dot. Paste your own <a href="https://aistudio.google.com/apikey">Google AI Studio key</a> into the app. Google’s usage limits and charges may apply.</p></li><li><h3>Start speaking</h3><p>Review DOT Controls in Accessibility. Tap Start, allow microphone and screen sharing when prompted, then ask Dot to open an app.</p></li></ol>
+<a class="btn" href="https://github.com/1227akash/Dot-The-Assistant/releases/latest"><svg><use href="#down"/></svg>Download APK</a></section></main>
+<footer class="wrap"><a class="logo" href="#top"><img src="dot.png" width="36" height="36" alt="">Dot</a><div>App &amp; website <b>made by Akash</b></div><a class="source" href="#top">Back to top ↑</a></footer>
+</body></html>
