@@ -2,12 +2,13 @@
 
 An Android voice & screen assistant powered by the **Gemini Live API** (`gemini-4-live`) — free for anyone with a Google AI Studio API key (no ChatGPT Pro subscription required).
 
-**[Download Latest Release (v1.4.1)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — standalone Android APK for 32-bit and 64-bit ARM phones running **Android 13 or later** (no PC or backend server needed).
+**[Download Latest Release (v1.5.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — standalone Android APK for 32-bit and 64-bit ARM phones running **Android 13 or later** (no PC or backend server needed).
 
 ## Features
 
-- **In-app auto-updater** — checks GitHub Releases automatically on launch, shows **Update now / Remind me later / Cancel**, verifies SHA-256 checksum, downloads the APK, and opens the Android installer automatically (manual check also in **Settings**).
-- **Dark / Light / System mode + version footer** — switch theme cleanly from **Settings → Appearance**, with live app version (`DOT vX.Y.Z`) displayed at the bottom of Home & Settings.
+- **In-app animated auto-updater** — checks GitHub Releases automatically on every app open (`onResume`, throttled 10 min), displays a sleek animated popup with short highlights + prominent **Update now** / **Remind me later** / **Cancel** buttons, verifies SHA-256, and opens the Android installer automatically.
+- **True Light & Dark mode + polished layout** — transparent anti-aliased OpenGL Start button (zero border in Light mode), visible top header (`DOT` pill + adaptive `•••` menu), crisp version badge (`DOT vX.Y.Z`), and `Dark` | `Light` | `System` switcher.
+- **Live message typing in your exact language** — types messages word-by-word live inside WhatsApp/Messages/Instagram in the exact language & script you speak (English → English, Hindi/Hinglish → Roman Hinglish by default).
 - **Faster response & sharper hearing** — 30 ms mic chunks, `START_SENSITIVITY_HIGH` + `END_SENSITIVITY_HIGH` (`silenceDurationMs: 320`, `prefixPaddingMs: 120`), `inputAudioTranscription`, `thinkingLevel: MINIMAL`, jitter-buffered 24 kHz audio output, hardware echo cancellation/noise suppression, and automatic `AudioFocus` ducking for Reels/videos.
 - **Full Camera & Gallery control** — `camera_action` (`open_camera`, `open_video_camera`, `take_photo`, `flip_camera`, `photo_mode`, `video_mode`, `start_recording`, `stop_recording`) and `gallery_action` (`open`, `share`, `delete`, `favorite`, `info`, `edit`) plus `open_latest_photo`.
 - **Exact screen tapping & chat opening** — **`tap_text(text)`** and **`get_screen_elements()`** Accessibility node tools tap the exact center of any chat row, contact, or button (never the chat above/below!).

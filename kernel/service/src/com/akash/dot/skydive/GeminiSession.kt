@@ -79,6 +79,7 @@ Important rules:
 - Call press_key("back") ONLY ONCE per request and wait for the fresh screenshot.
 - For scroll: "down" = next reel / lower content; "up"/"pull_down" = previous reel / pull to refresh; "notifications" = shade.
 - For untitled icon taps, coordinates are normalized 0..1000 (top-left 0,0; bottom-right 1000,1000).
+- TYPING LANGUAGE RULE: When calling type_text(text), ALWAYS type in the exact language and script the user spoke. English -> English. Hindi/Hinglish -> Roman Hinglish (e.g. "Kya kar rahe ho?") unless user explicitly says "Devanagari" or "Hindi script". NEVER type in Tamil, Telugu, Urdu, Arabic, Bengali, or any unexpected language!
 - Never enter passwords or bypass system permission prompts.
 - Call end_session when the user says stop, bye, or asks to close DOT."""
     }
@@ -407,6 +408,13 @@ Important rules:
                 main.postDelayed({ finish(null) }, 150L)
             }
             is GeminiToolMapper.Action.Dispatch -> {
+                if (action.method == "type_text") {
+                    val fullText = action.params.optString("text", "")
+                    if (fullText.length in 2..240 && fullText.contains(' ')) {
+                        typeTextLive(id, name, fullText)
+                        return
+                    }
+                }
                 val isBack = action.method == "press_key" &&
                     action.params.optString("key").lowercase() in setOf("back", "esc", "escape")
                 if (isBack) {
@@ -555,6 +563,38 @@ Important rules:
                 }
             }
         }
+    }
+
+    /** Types multi-word messages live word-by-word so the user sees text appearing in real time. */
+    private fun typeTextLive(id: String, name: String, fullText: String) {
+        val parts = fullText.split(Regex("(?<=\\s)"))
+        val epoch = owner.generation
+        fun sendNext(index: Int) {
+            if (closed) return
+            if (index >= parts.size) {
+                scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                sendToolResponse(id, name, true, "Typed live: $fullText")
+                return
+            }
+            val chunk = parts[index]
+            if (chunk.isEmpty()) {
+                sendNext(index + 1)
+                return
+            }
+            main.post {
+                if (closed) return@post
+                val p = JSONObject().put("input_window", epoch).put("text", chunk)
+                owner.dispatch("type_text", p) { ok ->
+                    if (!ok) {
+                        sendToolResponse(id, name, index > 0,
+                            if (index > 0) "Partially typed message" else "No focused editable text field")
+                    } else {
+                        main.postDelayed({ sendNext(index + 1) }, 55L)
+                    }
+                }
+            }
+        }
+        sendNext(0)
     }
 
     private fun handleGalleryAction(id: String, name: String, action: String, kind: String) {

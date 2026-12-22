@@ -478,7 +478,35 @@ internal class HomeView(context: Context, versionLabel: String, start: () -> Uni
     }
 
     init {
-        val size = context.dp(204)
+        val size = context.dp(208)
+        val light = context.isLightTheme()
+        val accent = GeminiConfig(context).logoColor.accentHex
+        val brandPill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(12), context.dp(7), context.dp(14), context.dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = context.dp(100).toFloat()
+                setColor(context.themeCard())
+                setStroke(context.dp(1), context.themeStroke())
+            }
+            val dotView = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(accent)
+                }
+            }
+            addView(dotView, LinearLayout.LayoutParams(context.dp(8), context.dp(8)).apply {
+                marginEnd = context.dp(7)
+            })
+            addView(context.label("DOT", size = 14, color = context.themeInk(), weight = 700).apply {
+                letterSpacing = 0.06f
+            }, WRAP_CONTENT, WRAP_CONTENT)
+        }
+        addView(brandPill, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+            topMargin = context.dp(14)
+            marginStart = context.dp(18)
+        })
         addView(menu, LayoutParams(context.dp(48), context.dp(48), Gravity.TOP or Gravity.END).apply {
             topMargin = context.dp(8)
             marginEnd = context.dp(14)
@@ -486,20 +514,24 @@ internal class HomeView(context: Context, versionLabel: String, start: () -> Uni
         control.addView(art, MATCH_PARENT, MATCH_PARENT)
         control.addView(button, MATCH_PARENT, MATCH_PARENT)
         addView(control, LayoutParams(size, size, Gravity.CENTER))
-        status.setPadding(context.dp(20), 0, context.dp(20), 0)
+        status.setPadding(context.dp(24), 0, context.dp(24), 0)
         addView(status, MATCH_PARENT, WRAP_CONTENT)
         footer.apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPagePadding()
-            addView(context.label(context.getText(R.string.home_credit), size = 14, color = context.themeMuted()).apply {
+            addView(context.label(context.getText(R.string.home_credit), size = 13, color = context.themeMuted()).apply {
                 setLinkTextColor(context.themeInk())
                 movementMethod = LinkMovementMethod.getInstance()
             })
-            addView(context.label(versionLabel, size = 12, color = context.themeMuted()).apply {
-                setLastBaselineToBottomHeight(status.paint.fontMetricsInt.descent)
-                alpha = 0.75f
-            }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
+            val versionChip = context.label(versionLabel, size = 11, color = context.themeMuted(), weight = 600).apply {
+                setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = context.dp(100).toFloat()
+                    setColor(if (light) 0x10000000 else 0x14ffffff)
+                }
+            }
+            addView(versionChip, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
         }
         addView(footer, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
     }
@@ -537,9 +569,10 @@ internal class HomeView(context: Context, versionLabel: String, start: () -> Uni
             status.isClickable = false
             status.isFocusable = false
             status.minimumHeight = 0
+            val hint = if (message.isEmpty() && !live && !pending) "Tap Start and speak naturally" else message
             status.setTextColor(context.themeMuted())
-            status.text = message
-            status.visibility = if (message.isEmpty()) GONE else VISIBLE
+            status.text = hint
+            status.visibility = if (hint.isEmpty()) GONE else VISIBLE
         }
     }
 }

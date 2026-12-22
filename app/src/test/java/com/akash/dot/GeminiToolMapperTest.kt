@@ -233,4 +233,21 @@ class GeminiToolMapperTest {
         assertEquals("com.android.chrome", GeminiToolMapper.matchApp("chrome", apps)?.packageName)
         assertEquals("in.amazon.mShop.android.shopping", GeminiToolMapper.matchApp("amazon", apps)?.packageName)
     }
+
+    @Test
+    fun extractsShortReleaseHighlightsForUpdatePopup() {
+        val body = """
+            ## DOT v1.5.0
+            ### What's Fixed
+            - **Light mode border:** Fixed black square around Start circle.
+            - **Live typing:** Types messages word-by-word in the exact language spoken.
+            - **Size:** 0.90 MB
+            - **SHA-256:** `abcdef`
+            - **Tests:** 46/46 passed
+        """.trimIndent()
+        val items = AppUpdater.shortHighlights(body)
+        assertEquals(2, items.size)
+        assertTrue(items[0].contains("Light mode border"))
+        assertTrue(items[1].contains("Live typing"))
+    }
 }

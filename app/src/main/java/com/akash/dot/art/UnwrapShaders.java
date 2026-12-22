@@ -302,13 +302,14 @@ final class UnwrapShaders {
                 vec2 shadow = uv - vec2(-.04,.016);
                 base *= 1.-.34*exp(-24.*dot(shadow, shadow));
                 if (pulse < -3.5) base = vec3(base.b, .59*base.g, .78*base.g);
-                color = vec4(base*edge,1.);
+                color = vec4(base, edge);
             } else if (pulse < 0.) {
-                // A grazing pool of light on the black floor and a tighter contact shadow on impact.
+                // A grazing pool of light on the floor and a tighter contact shadow on impact.
                 float pool = max(0., exp(-4.5*d*d) - .012);
                 vec2 contact = vec2((uv.x - floorLight.y)*floorLight.z, uv.y*7.4);
                 float occlusion = exp(-dot(contact,contact)) * (-pulse - 1.);
-                color = vec4(vec3(.20,.21,.27)*pool*(1.-occlusion)*floorLight.x, 1.);
+                float alpha = clamp(pool*(1.-occlusion)*floorLight.x, 0., 1.);
+                color = vec4(vec3(.20,.21,.27), alpha);
             } else {
                 // The dot is drawn in the inner half of this square (r, twice d); the ripple goes out across all of it,
                 // to twice the reach it had in a square half this size.

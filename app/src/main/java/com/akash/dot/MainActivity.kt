@@ -93,7 +93,6 @@ class MainActivity : ComponentActivity() {
                 else -> Page.HOME
             }
         )
-        if (state == null) AppUpdater.checkForUpdates(this, manual = false)
     }
 
     private fun applyThemeChrome() {
@@ -494,6 +493,8 @@ class MainActivity : ComponentActivity() {
                 dialog?.dismiss()
                 startVoice()
             }
+        } else if (!live && !pendingStart && (page == Page.HOME || page == Page.SETTINGS)) {
+            AppUpdater.checkForUpdates(this, manual = false)
         }
     }
 

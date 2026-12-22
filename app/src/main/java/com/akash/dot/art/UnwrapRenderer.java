@@ -202,6 +202,7 @@ final class UnwrapRenderer implements GLSurfaceView.Renderer {
 
     private void overlay(float x, float y, float w, float h, float phase) {
         glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glUseProgram(quad);
         glUniform2f(viewport, width, height);
         glUniform4f(rect, x, y, w, h);
