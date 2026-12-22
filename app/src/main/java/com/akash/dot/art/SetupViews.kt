@@ -5,6 +5,7 @@ package com.akash.dot.art
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Canvas
@@ -14,6 +15,8 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.text.LineBreaker
 import android.media.AudioManager
 import android.text.InputType
@@ -423,10 +426,23 @@ internal class HomeView(context: Context, versionLabel: String, start: () -> Uni
     private val art = context.illustration(SkyView.Scene.HOME)
     private val control = FrameLayout(context)
     private val footer = LinearLayout(context)
-    private val status = context.label("").apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
+    private val status = context.label("", color = context.themeMuted()).apply {
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     private val menu = ImageButton(context).apply {
         setImageResource(R.drawable.more)
-        setBackgroundResource(R.drawable.more_background)
+        if (context.isLightTheme()) {
+            setColorFilter(0xff111113.toInt())
+            val circle = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x14000000)
+                setStroke(context.dp(1), 0x22000000)
+            }
+            val ripple = RippleDrawable(ColorStateList.valueOf(0x28000000), circle, circle)
+            background = InsetDrawable(ripple, context.dp(6))
+        } else {
+            setBackgroundResource(R.drawable.more_background)
+        }
         contentDescription = context.getString(R.string.more_options)
         filterTouchesWhenObscured = true
         setOnClickListener { options(it) }
@@ -521,7 +537,7 @@ internal class HomeView(context: Context, versionLabel: String, start: () -> Uni
             status.isClickable = false
             status.isFocusable = false
             status.minimumHeight = 0
-            status.setTextColor(muted)
+            status.setTextColor(context.themeMuted())
             status.text = message
             status.visibility = if (message.isEmpty()) GONE else VISIBLE
         }

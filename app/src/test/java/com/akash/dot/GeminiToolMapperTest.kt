@@ -211,4 +211,26 @@ class GeminiToolMapperTest {
         assertEquals(GeminiConfig.ThemeMode.LIGHT, GeminiConfig.ThemeMode.fromId("light"))
         assertEquals(GeminiConfig.ThemeMode.SYSTEM, GeminiConfig.ThemeMode.fromId("system"))
     }
+
+    @Test
+    fun routesSystemAppsAndBlocksDeveloperOptions() {
+        assertEquals("settings", GeminiToolMapper.systemAppRoute("settings"))
+        assertEquals("settings", GeminiToolMapper.systemAppRoute("mobile settings"))
+        assertEquals("browser", GeminiToolMapper.systemAppRoute("browser"))
+        assertEquals("wifi", GeminiToolMapper.systemAppRoute("Wi-Fi settings"))
+        assertEquals("bluetooth", GeminiToolMapper.systemAppRoute("bluetooth"))
+        assertEquals("protected_developer", GeminiToolMapper.systemAppRoute("developer options"))
+        assertTrue(GeminiToolMapper.isProtectedSetting("Developer options"))
+        assertTrue(GeminiToolMapper.isProtectedSetting("USB debugging"))
+        assertFalse(GeminiToolMapper.isProtectedSetting("Display & brightness"))
+
+        val apps = listOf(
+            GeminiToolMapper.InstalledApp("Amazon Shopping", "in.amazon.mShop.android.shopping"),
+            GeminiToolMapper.InstalledApp("Flipkart", "com.flipkart.android"),
+            GeminiToolMapper.InstalledApp("Chrome", "com.android.chrome")
+        )
+        assertNull(GeminiToolMapper.matchApp("settings", apps))
+        assertEquals("com.android.chrome", GeminiToolMapper.matchApp("chrome", apps)?.packageName)
+        assertEquals("in.amazon.mShop.android.shopping", GeminiToolMapper.matchApp("amazon", apps)?.packageName)
+    }
 }

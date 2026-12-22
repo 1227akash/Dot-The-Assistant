@@ -39,24 +39,74 @@ internal object GeminiToolMapper {
 
     private fun compact(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]"), "")
 
-    /** Smart fuzzy lookup for finding installed apps by spoken name (case-insensitive, spaces stripped). */
+    /** Resolves common system/built-in app names directly to canonical keys so DOT never
+     * opens the wrong app (e.g. Amazon/Flipkart instead of Settings, or Settings instead of Browser). */
+    fun systemAppRoute(query: String): String? {
+        val q = query.trim().lowercase().replace(Regex("\\s+"), " ")
+        return when {
+            q.contains("developer option") || q.contains("usb debugging") || q.contains("wireless debugging") -> "protected_developer"
+            q in setOf("settings", "setting", "mobile settings", "phone settings", "system settings", "device settings", "android settings", "seting", "setings") -> "settings"
+            q in setOf("wifi", "wi-fi", "wifi settings", "wi-fi settings") -> "wifi"
+            q in setOf("bluetooth", "bluetooth settings", "bt") -> "bluetooth"
+            q in setOf("display", "display settings", "brightness", "screen settings") -> "display"
+            q in setOf("sound", "sound settings", "volume settings", "audio settings") -> "sound"
+            q in setOf("battery", "battery settings", "power settings") -> "battery"
+            q in setOf("storage", "storage settings") -> "storage"
+            q in setOf("app settings", "apps settings", "manage apps", "all apps settings") -> "apps"
+            q in setOf("browser", "web browser", "internet", "internet browser", "net browser") -> "browser"
+            q in setOf("camera", "cam", "photo camera") -> "camera"
+            q in setOf("video camera", "video recorder") -> "video_camera"
+            q in setOf("phone", "dialer", "keypad", "phone app") -> "phone"
+            q in setOf("contacts", "contact", "phonebook", "contact list") -> "contacts"
+            q in setOf("gallery", "photos", "photo gallery") -> "gallery"
+            q in setOf("messages", "message", "sms") -> "messages"
+            q in setOf("calculator", "calc") -> "calculator"
+            q in setOf("calendar", "calender") -> "calendar"
+            q in setOf("clock", "alarm", "alarms") -> "clock"
+            else -> null
+        }
+    }
+
+    /** Hard safety guard preventing accidental toggling of sensitive OS settings. */
+    fun isProtectedSetting(text: String): Boolean {
+        val low = text.trim().lowercase()
+        return low.contains("developer option") ||
+            low.contains("usb debugging") ||
+            low.contains("wireless debugging") ||
+            low.contains("factory reset") ||
+            low.contains("erase all data")
+    }
+
+    /** Strict fuzzy lookup for finding installed apps by spoken name without opening wrong apps. */
     fun matchApp(query: String, apps: List<InstalledApp>): InstalledApp? {
         val q = query.trim().lowercase()
         if (q.isEmpty() || apps.isEmpty()) return null
         val qCompact = compact(q)
 
+        // 1. Exact label match
         apps.firstOrNull { it.label.lowercase() == q }?.let { return it }
+        // 2. Compact exact match ("whats app" -> "WhatsApp")
         if (qCompact.isNotEmpty()) {
             apps.firstOrNull { compact(it.label) == qCompact }?.let { return it }
         }
-        apps.firstOrNull { it.label.lowercase().startsWith(q) }?.let { return it }
-        apps.filter { it.label.lowercase().contains(q) }
-            .minByOrNull { it.label.length }?.let { return it }
-        if (qCompact.length >= 3) {
-            apps.filter { compact(it.label).contains(qCompact) }
-                .minByOrNull { it.label.length }?.let { return it }
-            apps.filter { it.packageName.lowercase().contains(qCompact) }
-                .minByOrNull { it.packageName.length }?.let { return it }
+        // 3. Exact whole word match in label ("amazon" -> "Amazon Shopping")
+        apps.firstOrNull { app ->
+            app.label.lowercase().split(Regex("[^a-z0-9]+")).any { it == q }
+        }?.let { return it }
+        // 4. Prefix match (min 3 chars)
+        if (q.length >= 3) {
+            apps.firstOrNull { it.label.lowercase().startsWith(q) }?.let { return it }
+        }
+        // 5. Strict contains match (min 4 chars AND meaningful portion of label)
+        if (qCompact.length >= 4) {
+            apps.filter { app ->
+                val cLabel = compact(app.label)
+                cLabel.contains(qCompact) && qCompact.length * 100 / maxOf(1, cLabel.length) >= 45
+            }.minByOrNull { it.label.length }?.let { return it }
+            // 6. Exact package segment match (e.g. "chrome" matches "com.android.chrome")
+            apps.firstOrNull { app ->
+                app.packageName.lowercase().split('.').any { it == qCompact }
+            }?.let { return it }
         }
         return null
     }

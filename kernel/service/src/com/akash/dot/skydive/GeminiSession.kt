@@ -21,8 +21,10 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
@@ -66,7 +68,9 @@ You hear Hindi, Hinglish, and English clearly. Understand casual Indian accents 
 Reply in 1 short, crisp sentence in the user's language. Act immediately using tools, then confirm briefly.
 Important rules:
 - Background audio from Reels, YouTube, videos, or music may play on the phone. Ignore background media audio and respond only to the user's direct voice commands.
-- ALWAYS use open_app(name) to open any installed app. If it fails, call list_apps().
+- ALWAYS use open_app(name) to open any app or system page ("settings", "wifi", "bluetooth", "display", "sound", "battery", "browser", "chrome", "camera", "phone", "contacts", "gallery", "calculator", "calendar", "clock", "messages"). If open_app fails, call list_apps() — NEVER open a random unrelated app like Amazon or Flipkart!
+- SAFETY: NEVER open or toggle Developer options, USB debugging, Wireless debugging, Factory reset, or Accessibility switches.
+- Inside mobile Settings, ALWAYS call get_screen_elements() first or tap_text(exact_label) — never guess coordinates or scroll blindly.
 - To call someone from Contacts by name, ALWAYS use call_contact(name).
 - To take a photo, flip camera, switch to video mode, or start/stop video recording, ALWAYS use camera_action(action).
 - To open, share, delete, favorite, edit, or view info of photos/videos in Gallery, ALWAYS use gallery_action(action, kind) or open_latest_photo(kind). Before deleting a photo/video, confirm quickly with the user unless they explicitly asked to delete it.
@@ -314,6 +318,11 @@ Important rules:
                 }
             }
             is GeminiToolMapper.Action.TapText -> {
+                if (GeminiToolMapper.isProtectedSetting(action.query)) {
+                    sendToolResponse(id, name, false,
+                        "Blocked for safety: DOT cannot open or toggle '${action.query}'.")
+                    return
+                }
                 main.post {
                     if (closed) return@post
                     val bounds = owner.screenBounds()
@@ -335,11 +344,22 @@ Important rules:
                 sendToolResponse(id, name, true, names.take(150).joinToString(", "))
             }
             is GeminiToolMapper.Action.OpenApp -> {
+                val route = GeminiToolMapper.systemAppRoute(action.query)
+                if (route == "protected_developer") {
+                    sendToolResponse(id, name, false,
+                        "Blocked for safety: Developer options and USB debugging cannot be opened or toggled by DOT.")
+                    return
+                }
+                if (route != null) {
+                    launchSystemRoute(id, name, route)
+                    return
+                }
                 val apps = queryInstalledApps()
                 val match = GeminiToolMapper.matchApp(action.query, apps)
                 if (match == null) {
                     val sample = apps.map { it.label }.distinct().sorted().take(40).joinToString(", ")
-                    sendToolResponse(id, name, false, "App '${action.query}' not found. Installed apps include: $sample")
+                    sendToolResponse(id, name, false,
+                        "Exact app '${action.query}' not found. Do NOT open another app. Installed apps: $sample")
                 } else {
                     main.post {
                         if (closed) return@post
@@ -407,6 +427,48 @@ Important rules:
                     }
                 }
             }
+        }
+    }
+
+    private fun launchSystemRoute(id: String, name: String, route: String) {
+        main.post {
+            if (closed) return@post
+            val intent: Intent? = when (route) {
+                "settings" -> Intent(Settings.ACTION_SETTINGS)
+                "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+                "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+                "battery" -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+                "storage" -> Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+                "apps" -> Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+                "browser" -> {
+                    val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))
+                    val resolved = owner.packageManager.resolveActivity(web, PackageManager.MATCH_DEFAULT_ONLY)
+                    val pkg = resolved?.activityInfo?.packageName
+                    val launch = if (pkg != null && pkg != "android") {
+                        owner.packageManager.getLaunchIntentForPackage(pkg)
+                    } else null
+                    launch ?: owner.packageManager.getLaunchIntentForPackage("com.android.chrome") ?: web
+                }
+                "camera" -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                "video_camera" -> Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA)
+                "phone" -> Intent(Intent.ACTION_DIAL)
+                "contacts" -> Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)
+                "gallery" -> Intent(Intent.ACTION_VIEW).setType("image/*")
+                "messages" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+                "calculator" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR)
+                "calendar" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+                "clock" -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
+                else -> null
+            }
+            val ok = intent != null && runCatching {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ax.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+            sendToolResponse(id, name, ok, if (ok) "Opened $route" else "Could not open $route")
         }
     }
 

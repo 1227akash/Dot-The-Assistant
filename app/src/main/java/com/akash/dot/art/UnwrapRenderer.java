@@ -35,6 +35,7 @@ final class UnwrapRenderer implements GLSurfaceView.Renderer {
     private int effects, cell;
     private float size, age, speed;
     volatile boolean live;
+    volatile int clearColor = 0xff000000;
 
     UnwrapRenderer(Resources resources, UnwrapMotion motion, Scene scene, Consumer<String> failed) {
         this.resources = resources;
@@ -86,7 +87,8 @@ final class UnwrapRenderer implements GLSurfaceView.Renderer {
                 tile = new Geometry(UnwrapMesh.tile());
                 uploadPrint(AppTiles.atlas());
             }
-            glClearColor(0, 0, 0, 1);
+            int c = clearColor;
+            glClearColor(((c >> 16) & 0xff) / 255f, ((c >> 8) & 0xff) / 255f, (c & 0xff) / 255f, 1f);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         } catch (IllegalStateException e) {
             model = 0;
@@ -132,6 +134,8 @@ final class UnwrapRenderer implements GLSurfaceView.Renderer {
             age = motion.age();
             speed = motion.angularSpeed();
         }
+        int c = clearColor;
+        glClearColor(((c >> 16) & 0xff) / 255f, ((c >> 8) & 0xff) / 255f, (c & 0xff) / 255f, 1f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         UnwrapMotion.ObjectPose pouch = frame.bag, character = frame.cursor;
         if (scene == Scene.HOME) overlay(width*.5f, height*.5f, size, size, live ? -4 : -3);

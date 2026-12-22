@@ -37,6 +37,7 @@ final class SkyView extends KineticView {
             Log.w("DOT", "Could not render artwork: " + error);
             if (isAttachedToWindow()) listener.failed();
         }));
+        renderer.clearColor = SetupViewsKt.themeBg(context);
         orbit = renderer.orbit;
         setRenderer(renderer);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
