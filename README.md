@@ -1,42 +1,58 @@
-# DOT — The Assistant
+[![Dot — Voice and screen assistant for Android. App and website made by Akash. Website screenshot and Android Home mockup.](docs/banner.webp)](https://1227akash.github.io/Dot-The-Assistant/)
 
-An Android voice & screen assistant powered by the **Gemini Live API** (`gemini-4-live`) — free for anyone with a Google AI Studio API key (no ChatGPT Pro subscription required).
+# Dot — The Assistant
 
-**[Download Latest Release (v1.5.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — standalone Android APK for 32-bit and 64-bit ARM phones running **Android 13 or later** (no PC or backend server needed).
+**[Visit the website](https://1227akash.github.io/Dot-The-Assistant/) · [Download the latest APK](https://github.com/1227akash/Dot-The-Assistant/releases/latest) · [Try the interactive demo](https://1227akash.github.io/Dot-The-Assistant/#overview)**
 
-## Features
+Dot helps you use your Android phone by voice. Ask it to open an app, find a chat or draft a message in Hindi, Hinglish or English. During a live session, Dot uses Google’s Gemini Live API to understand what you say and what’s on the screen you share.
 
-- **In-app animated auto-updater** — checks GitHub Releases automatically on every app open (`onResume`, throttled 10 min), displays a sleek animated popup with short highlights + prominent **Update now** / **Remind me later** / **Cancel** buttons, verifies SHA-256, and opens the Android installer automatically.
-- **True Light & Dark mode + polished layout** — transparent anti-aliased OpenGL Start button (zero border in Light mode), visible top header (`DOT` pill + adaptive `•••` menu), crisp version badge (`DOT vX.Y.Z`), and `Dark` | `Light` | `System` switcher.
-- **Live message typing in your exact language** — types messages word-by-word live inside WhatsApp/Messages/Instagram in the exact language & script you speak (English → English, Hindi/Hinglish → Roman Hinglish by default).
-- **Faster response & sharper hearing** — 30 ms mic chunks, `START_SENSITIVITY_HIGH` + `END_SENSITIVITY_HIGH` (`silenceDurationMs: 320`, `prefixPaddingMs: 120`), `inputAudioTranscription`, `thinkingLevel: MINIMAL`, jitter-buffered 24 kHz audio output, hardware echo cancellation/noise suppression, and automatic `AudioFocus` ducking for Reels/videos.
-- **Full Camera & Gallery control** — `camera_action` (`open_camera`, `open_video_camera`, `take_photo`, `flip_camera`, `photo_mode`, `video_mode`, `start_recording`, `stop_recording`) and `gallery_action` (`open`, `share`, `delete`, `favorite`, `info`, `edit`) plus `open_latest_photo`.
-- **Exact screen tapping & chat opening** — **`tap_text(text)`** and **`get_screen_elements()`** Accessibility node tools tap the exact center of any chat row, contact, or button (never the chat above/below!).
-- **Call contacts by name** — **`call_contact(name)`** tool with fuzzy name matching (enable once in **Settings → Contacts & calling**; falls back to dialer if direct-call permission isn't granted).
-- **Direct app finder, smooth scroll & single-press Back** — `open_app` / `list_apps` fuzzy app launcher, longer smooth `380 ms` swipes (`52%` height) + `notifications` action, and `1.2 s` cooldown so saying "back" once presses Back **exactly once**.
-- **Settings** — open **••• → Settings** to:
-  - Toggle **Assistant voice ON/OFF**.
-  - Toggle **Captions ON/OFF** when assistant voice is off.
-  - Grant **Contacts & calling** permission for calling by name.
-  - Grant **Photos & gallery** permission for opening latest photos, screenshots & videos.
-  - Switch **DOT logo color** across 6 adaptive launcher icons (`Blue`, `Emerald`, `Violet`, `Coral`, `Amber`, `Rose`) in a clean 2×3 grid.
-  - Change or remove your encrypted **Gemini API key**.
-- **Same sleek UI & controls layout** — interactive foil-pouch intro, setup guide, Home circle button, Quick Settings tile, Home Screen widget, floating cursor, highlights, and Accessibility safety guards.
+**App and website made by [Akash Tiwari](https://github.com/1227akash).** The banner pairs a screenshot of the live website with a mockup of the Android Home screen. The logo comes from the [original app artwork](app/src/main/res/drawable-nodpi/cursor.png).
 
-## Security
+## What you can say
 
-- Release APK is **R8 minified, resource-shrunk, non-debuggable, and v2-signed**.
-- API keys are stored **encrypted on-device only** via Android Keystore AES/GCM (`allowBackup="false"`, `usesCleartextTraffic="false"`).
-- Password fields and Android permission/package-installer dialogs are blocked by DOT's Accessibility guard.
-- Passes Android Lint release checks with **0 security errors**.
-- *Note:* Android 13+ automatically shows a standard Restricted Settings / Play Protect prompt for sideloaded apps that use Accessibility — enable it via **App info → ⋮ → Allow restricted settings** once during setup.
+| Try saying | What Dot can do |
+| --- | --- |
+| “WhatsApp pe Riya ko likho, main 10 minute mein aa raha hoon.” | Find a chat and type a draft in Roman Hinglish. Check the name and message before sending. |
+| “Open Maps” or “Go back” | Find an installed app, scroll or navigate with DOT Controls. |
+| “Switch to the front camera” | Open camera controls, take a photo or switch lenses in supported apps. |
+| “Show my latest screenshot” | Find recent media when you grant access. |
+| “Call Aarav” | Look up a contact and call or open the dialer, depending on permissions. |
 
-## How to use
+## Get started
 
-1. Install **DOT** and unwrap the foil pouch.
-2. Paste your free **Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey).
-3. Tap **Enable app access** and turn on **DOT Controls** in Android Accessibility settings.
-4. Tap **Start** and speak naturally (Hindi, Hinglish, English, etc.).
+You need an **Android 13+ ARM phone** (32-bit or 64-bit), internet access and a Gemini API key. No PC or separate Dot server is required. Google’s model availability, quotas and charges may vary.
+
+1. Open [GitHub Releases](https://github.com/1227akash/Dot-The-Assistant/releases/latest). Choose the **.apk** asset and review Android’s installation prompts. The **.sha256** file is the checksum.
+2. Launch Dot, drag the blue dot to open the pouch and enter your own [Google AI Studio API key](https://aistudio.google.com/apikey) in the app. Keep it out of screenshots, public issues and commits.
+3. If you want Dot to tap and type, review **Enable app access → DOT Controls** in Android Accessibility. Read any Android security warnings before deciding whether to grant access.
+4. Tap **Start**, review the microphone and screen-sharing prompts, then try “Open Maps.” Tap **Stop** when finished.
+
+## Privacy and permissions
+
+Dot can read shared content and take actions on your behalf. AI can choose the wrong item. Check the recipient before a message or call and review any file changes. Stop sharing before opening banking, password or verification screens.
+
+| Access | How Dot uses it |
+| --- | --- |
+| Microphone and screen sharing | Sends live audio and shared screen images to Gemini Live. Tool results can include on-screen text. Review [Google’s API terms](https://ai.google.dev/gemini-api/terms). |
+| Accessibility | Reads interface elements and performs actions such as taps, scrolling and typing. You can disable DOT Controls in Android Settings. |
+| Contacts, calls and media | Enables named calls and gallery features. Only grant the access you need. |
+| API key | Dot uses the key to connect to Google. The saved copy is encrypted with AES-GCM using Android Keystore. Change or remove it in Dot Settings. |
+
+The [app manifest](app/src/main/AndroidManifest.xml) disables app backup and cleartext network traffic. The [updater](app/src/main/java/com/akash/dot/AppUpdater.kt) checks GitHub Releases and compares SHA-256 when a checksum is available. Android handles installation. These safeguards do not guarantee that every action is safe.
+
+## Make it yours
+
+Open **••• → Settings** to switch between light, dark and system appearance, choose one of six launcher colours, adjust spoken responses and captions, manage your key or check for updates. A Quick Settings tile and Home Screen widget give you quicker access.
+
+<details>
+<summary>Implementation notes for v1.5.0</summary>
+
+- The audio pipeline uses 30 ms microphone chunks, automatic voice detection, transcription, buffered 24 kHz playback and audio focus handling.
+- Screen controls include text matching, element lookup, tap, swipe and Back. Camera and gallery actions depend on the interface exposed by the target app.
+- The release build uses resource shrinking and R8. The app checks for updates on resume with a ten-minute cooldown.
+- The interactive website demo uses scripted examples. It does not access a microphone, send messages or request an API key.
+
+</details>
 
 ## Develop
 
@@ -48,8 +64,12 @@ Set `ANDROID_HOME` (SDK 37, Build Tools 36.0.0+) and `JAVA_HOME` (JDK 17/21).
 
 To build a signed release APK, set `DOT_KEYSTORE`, `DOT_KEYSTORE_PASSWORD`, and `DOT_KEY_ALIAS` before running `./gradlew assembleRelease`.
 
+The [website](docs/) uses plain HTML, CSS and JavaScript. Run `python -m http.server 8080 --directory docs` from the repository root to preview it. GitHub Pages publishes the `docs` directory on `main`.
+
 ## License & Credits
 
 - Licensed under the [MIT License](LICENSE).
 - Based on the UI and Accessibility control architecture of [Joyride](https://github.com/fundotinc/joyride) (Copyright (c) 2026 Thomas Dimson and contributors, MIT License).
 - Setup artwork adapted from nOS setup (Copyright 2026 Fun Limited Liability Company, Apache 2.0 — see `app/src/main/assets/licenses/nos-setup.txt`).
+
+- Website typography uses [Manrope](docs/OFL.txt) under the SIL Open Font License.
