@@ -382,6 +382,7 @@ class MainActivity : ComponentActivity() {
             popup = options
             return options.show()
         }
+        options.menu.add("Dot Studio").setOnMenuItemClickListener { startActivity(Intent(this, StudioActivity::class.java)); true }
         options.menu.add(R.string.settings).setOnMenuItemClickListener { show(Page.SETTINGS); true }
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener { addWidget(); true }
         options.menu.add(R.string.add_tile).setOnMenuItemClickListener { addTile(); true }
@@ -398,6 +399,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVoice() {
+        stopService(Intent(this,WakeService::class.java))
+        if (gate.locked) return
+        if (studio.getBoolean("private",false)) { Toast.makeText(this,"Turn off private mode in Studio",Toast.LENGTH_SHORT).show(); return }
         if (page != Page.HOME || live || pendingStart) return
         offerWidget = false
         message = ""
@@ -408,8 +412,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasCallingPermissions(): Boolean =
-        checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
-            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
     private fun hasGalleryPermissions(): Boolean =
         checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
@@ -424,7 +427,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestCallingPermissions() {
         requestPermissions(
-            arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE),
+            arrayOf(Manifest.permission.READ_CONTACTS),
             CALLING
         )
     }
@@ -483,8 +486,20 @@ class MainActivity : ComponentActivity() {
         widgetStart = isWidgetStart(intent)
     }
 
+    private val gate = AppGate(this)
+    override fun onStart() {
+        super.onStart()
+        gate.enter { if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) unlocked() }
+    }
+    override fun onStop() {
+        gate.leave()
+        super.onStop()
+    }
     override fun onResume() {
         super.onResume()
+        if (!gate.locked) unlocked()
+    }
+    private fun unlocked() {
         visible = this
         refresh()
         if (widgetStart) {

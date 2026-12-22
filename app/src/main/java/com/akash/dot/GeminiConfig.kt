@@ -13,7 +13,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
 
 /** Encrypted on-device storage for Gemini API key and local DOT preferences. */
-class GeminiConfig(context: Context) {
+class GeminiConfig(context: Context, private val slot: String = "api_key") {
     enum class ThemeMode(val id: String, val label: String) {
         DARK("dark", "Dark"),
         LIGHT("light", "Light"),
@@ -48,12 +48,10 @@ class GeminiConfig(context: Context) {
         const val WS_BASE =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val PREFS = "gemini_config"
-        private const val KEY_ENTRY = "api_key"
         private const val VOICE_OUTPUT = "voice_output_enabled"
         private const val CAPTIONS_ENABLED = "captions_enabled"
         private const val LOGO_COLOR = "logo_color"
         private const val THEME_MODE = "theme_mode"
-        private const val ALIAS = "dot.gemini.key"
 
         fun isValidKey(raw: String?): Boolean {
             val trimmed = raw?.trim().orEmpty()
@@ -80,9 +78,10 @@ class GeminiConfig(context: Context) {
         }
     }
 
+    private val alias = if (slot == "api_key") "dot.gemini.key" else "dot.studio." + slot
     private val store = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    val hasKey: Boolean get() = store.contains(KEY_ENTRY)
+    val hasKey: Boolean get() = store.contains(slot)
 
     var voiceOutputEnabled: Boolean
         get() = store.getBoolean(VOICE_OUTPUT, true)
@@ -102,9 +101,9 @@ class GeminiConfig(context: Context) {
 
     private fun key(): Key {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        return keys.getKey(ALIAS, null) ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+        return keys.getKey(alias, null) ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
             init(
-                KeyGenParameterSpec.Builder(ALIAS, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
                     .setBlockModes(BLOCK_MODE_GCM)
                     .setEncryptionPaddings(ENCRYPTION_PADDING_NONE)
                     .build()
@@ -115,15 +114,15 @@ class GeminiConfig(context: Context) {
 
     fun saveKey(raw: String) {
         val trimmed = raw.trim()
-        require(isValidKey(trimmed)) { "Invalid Gemini API key" }
+        require(slot.startsWith("local_") || isValidKey(trimmed)) { "Invalid Gemini API key" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val bytes = cipher.iv + cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-        check(store.edit().putString(KEY_ENTRY, Base64.encodeToString(bytes, Base64.NO_WRAP)).commit())
+        check(store.edit().putString(slot, Base64.encodeToString(bytes, Base64.NO_WRAP)).commit())
     }
 
     fun apiKey(): String? {
-        val encoded = store.getString(KEY_ENTRY, null) ?: return null
+        val encoded = store.getString(slot, null) ?: return null
         return runCatching {
             val data = Base64.decode(encoded, Base64.NO_WRAP)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -133,9 +132,9 @@ class GeminiConfig(context: Context) {
     }
 
     fun clearKey() {
-        store.edit().remove(KEY_ENTRY).apply()
+        store.edit().remove(slot).apply()
         runCatching {
-            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS)
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
         }
     }
 }

@@ -1,4 +1,5 @@
 package com.akash.dot.skydive
+import com.akash.dot.studio
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
@@ -35,6 +36,10 @@ class SkydiveWindows : AccessibilityService() {
     override fun onInterrupt() { SkydiveForeground.active?.end() }
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val active = SkydiveForeground.active ?: return
+        if (event.isPassword || com.akash.dot.protectedApp(event.packageName?.toString().orEmpty(),studio.getString("protected","").orEmpty())) {
+            active.end("Protected screen · session ended")
+            return
+        }
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
         active.observe()
     }
@@ -102,6 +107,7 @@ class SkydiveWindows : AccessibilityService() {
             bound
         } else null
         val pkg = root?.packageName?.toString() ?: input?.app ?: return null
+        if (com.akash.dot.protectedApp(pkg.orEmpty(),studio.getString("protected","").orEmpty())) return null
         if (pkg == packageName || !navigationAllowed(focused.type, pkg, root)) return null
         val field = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (field != null && (field.isPassword || SkydiveEditor.sensitive(field.inputType))) return null

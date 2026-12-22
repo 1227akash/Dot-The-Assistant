@@ -29,6 +29,9 @@ import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
 import com.akash.dot.GeminiConfig
+import com.akash.dot.studio
+import com.akash.dot.record
+import com.akash.dot.instructions
 import okhttp3.*
 import okio.ByteString
 import org.json.JSONArray
@@ -204,7 +207,7 @@ Important rules:
                                 "voiceConfig",
                                 JSONObject().put(
                                     "prebuiltVoiceConfig",
-                                    JSONObject().put("voiceName", GeminiConfig.DEFAULT_VOICE)
+                                    JSONObject().put("voiceName", owner.studio.getString("voice", "Puck"))
                                 )
                             )
                         )
@@ -224,7 +227,7 @@ Important rules:
                 .put("outputAudioTranscription", JSONObject())
                 .put(
                     "systemInstruction",
-                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT + owner.instructions())))
                 )
                 .put(
                     "tools",
@@ -257,6 +260,14 @@ Important rules:
             if (content.optBoolean("interrupted", false)) {
                 flushAudioOutput()
                 captionBuffer.setLength(0)
+            }
+            if (owner.studio.getBoolean("remember", false) && !owner.studio.getBoolean("private",false)) {
+                recentInput.append(content.optJSONObject("inputTranscription")?.optString("text").orEmpty())
+                if (content.optBoolean("turnComplete") && recentInput.isNotBlank()) {
+                    val recent = recentInput.toString().takeLast(600)
+                    recentInput.clear()
+                    runCatching { GeminiConfig(owner,"local_recent").saveKey(recent) }
+                }
             }
             content.optJSONObject("outputTranscription")?.optString("text")?.let { chunk ->
                 if (!voiceOutputEnabled && captionsEnabled && chunk.isNotEmpty()) {
@@ -305,8 +316,58 @@ Important rules:
         }
     }
 
-    private fun executeToolCall(id: String, name: String, args: JSONObject) {
+    private val recentInput = StringBuilder()
+    private var confirmation: android.app.AlertDialog? = null
+
+    private fun confirm(id: String, name: String, args: JSONObject) {
+        if (closed) return
+        val app = ax.rootInActiveWindow?.packageName?.toString()
+        if (confirmation != null || app.isNullOrBlank() || app == owner.packageName ||
+            com.akash.dot.protectedApp(app,owner.studio.getString("protected","").orEmpty())) {
+            sendToolResponse(id,name,false,"Cannot confirm this action")
+            return
+        }
+        val windowId = ax.rootInActiveWindow?.windowId
+        val details = args.toString().take(360)
+        val dialog = android.app.AlertDialog.Builder(ax,android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Allow one Dot action?")
+            .setMessage("$app\n$name\n$details\n\nCheck the screen first. Reject unexpected actions.")
+            .setNegativeButton("Reject") { _,_ -> sendToolResponse(id,name,false,"User declined") }
+            .setPositiveButton("Allow once") { _,_ ->
+                main.postDelayed({
+                    if (closed) return@postDelayed
+                    val current = ax.rootInActiveWindow
+                    if (current?.packageName?.toString() == app && current.windowId == windowId) {
+                        executeToolCall(id,name,args,true)
+                    } else sendToolResponse(id,name,false,"Screen changed")
+                },250)
+            }
+            .setOnCancelListener { if(!closed) sendToolResponse(id,name,false,"Cancelled") }
+            .setOnDismissListener { confirmation = null }
+            .create()
+        dialog.window?.apply {
+            setType(android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        runCatching {
+            confirmation = dialog
+            dialog.show()
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+            main.postDelayed({ if (dialog.isShowing) dialog.cancel() },20000)
+        }.onFailure {
+            confirmation = null
+            sendToolResponse(id,name,false,"Confirmation unavailable")
+        }
+    }
+    private fun executeToolCall(id: String, name: String, args: JSONObject, approved: Boolean = false) {
         val action = GeminiToolMapper.map(name, args, owner.generation, lastFrameW, lastFrameH)
+        if (!approved && (action is GeminiToolMapper.Action.TapText || action is GeminiToolMapper.Action.Dispatch ||
+                action is GeminiToolMapper.Action.GalleryAction || action is GeminiToolMapper.Action.CameraAction ||
+                action is GeminiToolMapper.Action.CallContact)) {
+            main.post { confirm(id,name,args) }
+            return
+        }
+        if (approved) owner.record("Approved " + name.take(40))
         when (action) {
             is GeminiToolMapper.Action.Invalid -> sendToolResponse(id, name, false, action.reason)
             GeminiToolMapper.Action.ListScreenElements -> {
@@ -784,10 +845,9 @@ Important rules:
             sendToolResponse(id, name, false, "No valid phone number for ${match.name}.")
             return
         }
-        val canDirectCall = owner.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         main.post {
             if (closed) return@post
-            val intentAction = if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            val intentAction = Intent.ACTION_DIAL
             val ok = runCatching {
                 val callIntent = Intent(intentAction, Uri.parse("tel:$cleaned"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -797,8 +857,7 @@ Important rules:
             if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
             val msg = when {
                 !ok -> "Could not start call to ${match.name}."
-                canDirectCall -> "Calling ${match.name}."
-                else -> "Opened dialer for ${match.name}. Ask the user to grant Calling permission in DOT Settings for direct calling."
+                else -> "Opened dialer for ${match.name}. The user must confirm in the dialer."
             }
             sendToolResponse(id, name, ok, msg)
         }
@@ -989,6 +1048,7 @@ Important rules:
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
             audioTrack = track
+            runCatching { track.playbackParams = track.playbackParams.setSpeed(owner.studio.getFloat("speed", 1f)) }
             playbackStarted = false
             turnEnded = false
             playbackThread = Thread({
@@ -1291,6 +1351,7 @@ Important rules:
 
     override fun close() {
         if (closed) return
+        confirmation?.dismiss()
         closed = true
         micEnabled = false
         setupReady = false

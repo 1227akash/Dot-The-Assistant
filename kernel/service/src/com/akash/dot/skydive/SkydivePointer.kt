@@ -10,12 +10,14 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.akash.dot.R
+import com.akash.dot.studio
 import kotlin.math.roundToInt
 
 /** The cursor tip, pulse and injected touch all share the same screen coordinate.
  * Only the images move. Gesture delivery never waits for an animation. */
 internal class SkydivePointer(context: Context) : FrameLayout(context) {
     private val d = resources.displayMetrics.density
+    private val sizeFactor = context.studio.getFloat("size", 1f)
     private val glide = PathInterpolator(.2f, 0f, .15f, 1f)
     private val ink = 0xff161522.toInt()
     // A visual position only. Input authorization and gesture coordinates belong to the current window.
@@ -27,6 +29,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     // The rounded tip of the rendered cursor is at (4, 4) inside its 44 dp box.
     private val cursor = ImageView(context).apply {
         setImageResource(R.drawable.cursor)
+        if (context.studio.getBoolean("tint", false)) setColorFilter(com.akash.dot.GeminiConfig(context).logoColor.accentHex, PorterDuff.Mode.MULTIPLY)
         setLayerType(LAYER_TYPE_SOFTWARE, Paint().apply {
             setShadowLayer(2.5f*d, 0f, 1f*d, 0xbd10142c.toInt())
         })
@@ -55,9 +58,9 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         // Touch coordinates and the parked cursor are measured from the left edge.
         layoutDirection = LAYOUT_DIRECTION_LTR
         addView(pulse, (62*d).toInt(), (62*d).toInt())
-        addView(cursor, (44*d).toInt(), (44*d).toInt())
-        cursor.pivotX = 4 * d
-        cursor.pivotY = 4 * d
+        addView(cursor, (44*d*sizeFactor).toInt(), (44*d*sizeFactor).toInt())
+        cursor.pivotX = 4 * d * sizeFactor
+        cursor.pivotY = 4 * d * sizeFactor
         targetChanged(false)
     }
 
@@ -151,7 +154,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         if (cursor.alpha == 0f) {
             val last = destination
             // Park Joy just left of center, with the eyes one-third down the screen.
-            val startX = width * .38f - cursor.measuredWidth / 2f + cursor.pivotX
+            val startX = width * context.studio.getFloat("park", .38f) - cursor.measuredWidth / 2f + cursor.pivotX
             val startY = height / 3f - 17*d + cursor.pivotY
             move(last?.x ?: startX, last?.y ?: startY, false, 0)
         }

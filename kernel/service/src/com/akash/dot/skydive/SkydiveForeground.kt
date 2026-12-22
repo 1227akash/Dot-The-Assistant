@@ -31,6 +31,7 @@ class SkydiveForeground : android.app.Service() {
     val handshake get() = transport.getInt("skydiveHandshakeMs")
     private val deadline = Runnable { end("Connection timed out") }
     private val start = SystemClock.elapsedRealtime()
+    private val meter by lazy { com.akash.dot.Usage(this) }
     private lateinit var ax: SkydiveWindows
     private lateinit var screen: Rect
     private var controls: SkydiveOverlays? = null
@@ -57,12 +58,18 @@ class SkydiveForeground : android.app.Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") { end(); stopSelf(); return START_NOT_STICKY }
         if (active != null) return START_NOT_STICKY
+        stopService(Intent(this,com.akash.dot.WakeService::class.java))
         val projection = intent?.getParcelableExtra("projection", Intent::class.java)
         val task = intent?.getStringExtra("task")
         val access = SkydiveWindows.instance
         val config = GeminiConfig(this)
         val apiKey = config.apiKey()
         if (access == null || task == null || projection == null || apiKey.isNullOrBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!meter.begin("Gemini Live")) {
+            MainActivity.update("Private mode or daily limit reached")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -241,6 +248,7 @@ class SkydiveForeground : android.app.Service() {
     fun end(reason: String? = null, timedOut: Boolean = false, accessDenied: Boolean = false) {
         if (active !== this) return
         current.value = null
+        meter.finish()
         ax.clearBinding()
         generation = -1
         main.removeCallbacksAndMessages(null)

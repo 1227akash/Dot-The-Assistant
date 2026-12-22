@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.0 · Dot Studio · version code 14
+
+Open **••• → Dot Studio** when Live is stopped, or **Dot Studio · Offline tools** on the API key screen. These milestones describe the source changes included in one update. They are not six separate signed APK releases.
+
+| Milestone | What to try |
+| --- | --- |
+| 1.6.0 | Choose a Live voice and playback speed, a personality, AMOLED Studio, cursor tint, size and starting position. The shaded orb animates while listening, thinking or reading a summary. |
+| 1.7.0 | Edit or delete your profile, favourite names, habits and notes. Saving the last Live question and sending saved context are separate opt-ins. Review reminders in Clock. |
+| 1.8.0 | Type a calculation, timer, app launch, volume, torch or note command. Dictate once or explicitly start a local wake session. Say your phrase and command together, then review the result. |
+| 1.9.0 | Customize morning, driving, night, study, busy and custom routines. Steps are user-triggered. DND opens system controls. Inspect active WhatsApp alerts, optionally include other message alerts, prioritize names, read a summary aloud and edit a reply before sharing. |
+| 2.0.0 | Use your own provider keys for Gemini, OpenAI, Claude or Groq text requests. Ask Gemini about a selected screenshot or camera preview. Check or download Gemini Nano on compatible phones. Review the daily budget, private mode, action history and app lock. Live uses Gemini only. |
+| 2.5.0 | Pair a computer in Android Bluetooth settings, select it in Dot Connect and use the six media controls. The HID connection closes on leaving the page. No desktop agent or shell is involved. |
+
+### Boundaries and permissions
+
+- Wake listening uses the phone's on-device recognizer with a visible microphone notification. It stops on screen off, after one match, or after five minutes (one minute in battery saver). Headset routing depends on Android and the recognizer. If unsupported, use typed commands.
+- Notification access is broad. Dot queries active message alerts on demand. Pattern filters can miss sensitive content. The digest is not an unread conversation count. Replies open Android's share chooser. Calls open the dialer.
+- Live asks for approval before taps, keyboard input, camera actions, gallery actions and contact calls. Review the target before accepting. Stop sharing before sensitive screens. App-name and password detection cannot identify every protected screen.
+- Private mode blocks new cloud questions, Live, wake listening, summaries and activity recording. Existing notes and saved keys remain. A request already sent cannot be recalled. This is not a device-wide network block.
+- Cloud usage counts a Studio request or Live session as one attempt. A configurable rupee rate gives a rough estimate. Traffic is per app and battery drop is for the entire device during those intervals. Overlapping intervals can inflate totals.
+- Test on your phone before relying on lock, audio, notification, accessibility, camera, AI or Bluetooth behavior. Use the original signing key for an in-place upgrade.
+
 ## 0.1.27
 
 - Install the same APK on 32-bit and 64-bit ARM phones running Android 13 or later.

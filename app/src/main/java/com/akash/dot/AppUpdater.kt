@@ -286,7 +286,9 @@ internal object AppUpdater {
         })
 
         // Prominent primary button: Update now
-        val updateBtn = object : Button(activity) {
+        val updateBtn = object : androidx.appcompat.widget.AppCompatButton(
+            android.view.ContextThemeWrapper(activity, androidx.appcompat.R.style.Theme_AppCompat)
+        ) {
             override fun setPressed(pressed: Boolean) {
                 super.setPressed(pressed)
                 animate().scaleX(if (pressed) 0.96f else 1f).scaleY(if (pressed) 0.96f else 1f)

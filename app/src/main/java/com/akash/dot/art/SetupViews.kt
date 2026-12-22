@@ -87,7 +87,9 @@ private fun Context.title(words: CharSequence) = label(words, 24, ink).apply {
 }
 
 private fun Context.pill(words: String, primary: Boolean = true, tap: () -> Unit) =
-    object : Button(this) {
+    object : androidx.appcompat.widget.AppCompatButton(
+            android.view.ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat)
+        ) {
         override fun setPressed(pressed: Boolean) {
             super.setPressed(pressed)
             val scale = if (pressed) .97f else 1f
@@ -334,6 +336,9 @@ internal class SetupView(
         }
         center.addView(context.illustration(kind), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
         addView(center, LayoutParams(MATCH_PARENT, context.dp(140), 1f))
+        if (!access) addView(context.pill("Dot Studio · Offline tools", primary = false, tap = {
+            context.startActivity(android.content.Intent(context, com.akash.dot.StudioActivity::class.java))
+        }), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
         addView(keyField, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(14) })
         addView(detail, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(20) })
         addView(action, MATCH_PARENT, WRAP_CONTENT)
@@ -447,7 +452,9 @@ internal class HomeView(context: Context, versionLabel: String, start: () -> Uni
         filterTouchesWhenObscured = true
         setOnClickListener { options(it) }
     }
-    private val button = object : Button(context) {
+    private val button = object : androidx.appcompat.widget.AppCompatButton(
+            android.view.ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat)
+        ) {
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(info)
             if (isLongClickable) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
