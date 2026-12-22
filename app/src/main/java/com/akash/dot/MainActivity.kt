@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
         pages = FrameLayout(this)
         container.addView(pages, MATCH_PARENT, MATCH_PARENT)
         setContentView(container)
+        applyThemeChrome()
         unwrapped = state?.getBoolean("unwrapped") == true
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
         pendingStart = state?.getBoolean("pendingStart") == true
@@ -92,6 +93,19 @@ class MainActivity : ComponentActivity() {
                 else -> Page.HOME
             }
         )
+        if (state == null) AppUpdater.checkForUpdates(this, manual = false)
+    }
+
+    private fun applyThemeChrome() {
+        val light = isLightTheme()
+        val bg = themeBg()
+        container.setBackgroundColor(bg)
+        window.decorView.setBackgroundColor(bg)
+        window.insetsController?.apply {
+            val flag = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            setSystemBarsAppearance(if (light) flag else 0, flag)
+        }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -113,6 +127,7 @@ class MainActivity : ComponentActivity() {
             next == Page.API_KEY && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
         }
         if (intro == null) pages.removeAllViews()
+        val versionLabel = "DOT v${AppUpdater.currentVersionName(this)}"
         val screen = when (next) {
             Page.WELCOME -> WelcomeView(this, unwrapped) {
                 unwrapped = true
@@ -121,16 +136,18 @@ class MainActivity : ComponentActivity() {
             }
             Page.API_KEY -> SetupView(this, false, ::goBack, ::saveApiKey) {}
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
-            Page.HOME -> HomeView(this, {
+            Page.HOME -> HomeView(this, versionLabel, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
             }, ::options)
             Page.SETTINGS -> SettingsView(
                 this,
+                versionLabel = versionLabel,
                 initialVoiceOn = gemini.voiceOutputEnabled,
                 initialCaptionsOn = gemini.captionsEnabled,
                 initialCallingGranted = hasCallingPermissions(),
                 initialGalleryGranted = hasGalleryPermissions(),
                 initialColor = gemini.logoColor,
+                initialTheme = gemini.themeMode,
                 back = { show(Page.HOME) },
                 onVoiceToggle = { enabled ->
                     gemini.voiceOutputEnabled = enabled
@@ -147,6 +164,12 @@ class MainActivity : ComponentActivity() {
                     runCatching { GeminiConfig.applyLauncherIcon(this, color) }
                     Toast.makeText(this, R.string.logo_color_applied, Toast.LENGTH_SHORT).show()
                 },
+                onThemePick = { mode ->
+                    gemini.themeMode = mode
+                    applyThemeChrome()
+                    show(Page.SETTINGS, rebuild = true)
+                },
+                onCheckUpdate = { AppUpdater.checkForUpdates(this, manual = true) },
                 onChangeKey = { show(Page.API_KEY) },
                 onRemoveKey = {
                     gemini.clearKey()

@@ -2,12 +2,14 @@
 
 An Android voice & screen assistant powered by the **Gemini Live API** (`gemini-4-live`) — free for anyone with a Google AI Studio API key (no ChatGPT Pro subscription required).
 
-**[Download Latest Release (v1.3.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — standalone Android APK for 32-bit and 64-bit ARM phones running **Android 13 or later** (no PC or backend server needed).
+**[Download Latest Release (v1.4.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — standalone Android APK for 32-bit and 64-bit ARM phones running **Android 13 or later** (no PC or backend server needed).
 
 ## Features
 
-- **Smooth Gemini Live voice + Reel/video control** — jitter-buffered 24 kHz audio output (`THREAD_PRIORITY_URGENT_AUDIO`), hardware echo cancellation & noise suppression, automatic `AudioFocus` ducking while listening, and native **`media_control`** (`play_pause`, `pause`, `play`, `next`, `previous`, `volume_up`, `volume_down`, `mute`).
-- **Camera & Gallery control** — new **`camera_action`** (`open_camera`, `open_video_camera`, `take_photo`, `flip_camera`, `photo_mode`, `video_mode`, `start_recording`, `stop_recording`) with smart resource-ID/synonym matching + bottom-center shutter fallback, and **`open_latest_photo`** (`photo`, `video`, `screenshot`, `any`) to display Gallery items full-screen immediately.
+- **In-app auto-updater** — checks GitHub Releases automatically on launch, shows **Update now / Remind me later / Cancel**, verifies SHA-256 checksum, downloads the APK, and opens the Android installer automatically (manual check also in **Settings**).
+- **Dark / Light / System mode + version footer** — switch theme cleanly from **Settings → Appearance**, with live app version (`DOT vX.Y.Z`) displayed at the bottom of Home & Settings.
+- **Faster response & sharper hearing** — 30 ms mic chunks, `START_SENSITIVITY_HIGH` + `END_SENSITIVITY_HIGH` (`silenceDurationMs: 320`, `prefixPaddingMs: 120`), `inputAudioTranscription`, `thinkingLevel: MINIMAL`, jitter-buffered 24 kHz audio output, hardware echo cancellation/noise suppression, and automatic `AudioFocus` ducking for Reels/videos.
+- **Full Camera & Gallery control** — `camera_action` (`open_camera`, `open_video_camera`, `take_photo`, `flip_camera`, `photo_mode`, `video_mode`, `start_recording`, `stop_recording`) and `gallery_action` (`open`, `share`, `delete`, `favorite`, `info`, `edit`) plus `open_latest_photo`.
 - **Exact screen tapping & chat opening** — **`tap_text(text)`** and **`get_screen_elements()`** Accessibility node tools tap the exact center of any chat row, contact, or button (never the chat above/below!).
 - **Call contacts by name** — **`call_contact(name)`** tool with fuzzy name matching (enable once in **Settings → Contacts & calling**; falls back to dialer if direct-call permission isn't granted).
 - **Direct app finder, smooth scroll & single-press Back** — `open_app` / `list_apps` fuzzy app launcher, longer smooth `380 ms` swipes (`52%` height) + `notifications` action, and `1.2 s` cooldown so saying "back" once presses Back **exactly once**.

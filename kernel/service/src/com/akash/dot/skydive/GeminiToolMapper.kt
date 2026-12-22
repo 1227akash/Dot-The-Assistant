@@ -18,6 +18,7 @@ internal object GeminiToolMapper {
         data class CallContact(val query: String) : Action()
         data class CameraAction(val action: String) : Action()
         data class OpenLatestMedia(val kind: String) : Action()
+        data class GalleryAction(val action: String, val kind: String) : Action()
         data class MediaControl(val action: String) : Action()
         object OpenNotifications : Action()
         object GoHome : Action()
@@ -115,6 +116,17 @@ internal object GeminiToolMapper {
                 val valid = setOf("photo", "video", "screenshot", "any")
                 return if (kind in valid) Action.OpenLatestMedia(kind)
                 else Action.Invalid("kind must be photo, video, screenshot, or any")
+            }
+            "gallery_action" -> {
+                val act = args.optString("action", "").trim().lowercase()
+                val kind = args.optString("kind", "photo").trim().lowercase().ifBlank { "photo" }
+                val validAct = setOf("open", "share", "delete", "favorite", "info", "edit")
+                val validKind = setOf("photo", "video", "screenshot", "any")
+                return when {
+                    act !in validAct -> Action.Invalid("Invalid gallery action: $act")
+                    kind !in validKind -> Action.Invalid("kind must be photo, video, screenshot, or any")
+                    else -> Action.GalleryAction(act, kind)
+                }
             }
             "media_control" -> {
                 val act = args.optString("action", "").trim().lowercase()
@@ -262,6 +274,16 @@ internal object GeminiToolMapper {
                 .put("kind", JSONObject().put("type", "STRING")
                     .put("enum", JSONArray().put("photo").put("video").put("screenshot").put("any"))
                     .put("description", "Media type to open (default photo)")))))
+        .put(fn("gallery_action", "Manage photos/videos in Gallery: open, share, delete (moves to trash/asks OS confirmation), favorite, info, or edit.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("action", JSONObject().put("type", "STRING")
+                    .put("enum", JSONArray().put("open").put("share").put("delete").put("favorite").put("info").put("edit"))
+                    .put("description", "Action to perform on media"))
+                .put("kind", JSONObject().put("type", "STRING")
+                    .put("enum", JSONArray().put("photo").put("video").put("screenshot").put("any"))
+                    .put("description", "Target media type when opening/sharing/deleting latest item (default photo)")))
+            .put("required", JSONArray().put("action"))))
         .put(fn("media_control", "Control playing video or music (YouTube, Reels, Spotify, etc.). ALWAYS use this to play/pause/skip/volume instead of tapping the video.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()

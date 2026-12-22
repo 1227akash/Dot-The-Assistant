@@ -17,7 +17,16 @@
     <string name="calling_desc_on">Enabled — ask DOT to call anyone by name.</string>
     <string name="gallery_title">Photos &amp; gallery</string>
     <string name="gallery_desc_off">Tap to allow opening latest photos, screenshots &amp; videos.</string>
-    <string name="gallery_desc_on">Enabled — ask DOT to show your latest photo or video.</string>
+    <string name="gallery_desc_on">Enabled — ask DOT to open, share, or manage photos &amp; videos.</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_desc">Choose Dark, Light, or follow system theme.</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="up_to_date">You\'re on the latest version of DOT.</string>
+    <string name="update_check_failed">Couldn\'t check for updates right now.</string>
+    <string name="update_now">Update now</string>
+    <string name="remind_later">Remind me later</string>
+    <string name="cancel">Cancel</string>
+    <string name="allow_install_hint">Enable \"Allow from this source\" to install the update, then tap Update again.</string>
     <string name="logo_color_title">DOT logo color</string>
     <string name="logo_color_desc">Choose your launcher icon and accent color.</string>
     <string name="logo_color_applied">DOT logo updated. Your home screen icon may take a moment to refresh.</string>

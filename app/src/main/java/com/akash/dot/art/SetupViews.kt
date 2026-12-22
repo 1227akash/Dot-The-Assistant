@@ -5,6 +5,7 @@ package com.akash.dot.art
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Outline
@@ -38,6 +39,23 @@ import com.akash.dot.R
 import kotlin.math.roundToInt
 
 internal fun Context.dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
+
+internal fun Context.isLightTheme(): Boolean = when (GeminiConfig(this).themeMode) {
+    GeminiConfig.ThemeMode.LIGHT -> true
+    GeminiConfig.ThemeMode.DARK -> false
+    GeminiConfig.ThemeMode.SYSTEM ->
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
+}
+
+internal fun Context.themeBg(): Int = if (isLightTheme()) 0xfff5f5f7.toInt() else Color.BLACK
+internal fun Context.themeCard(): Int = if (isLightTheme()) Color.WHITE else 0xff141416.toInt()
+internal fun Context.themeStroke(): Int = if (isLightTheme()) 0x1a000000 else 0x1fffffff
+internal fun Context.themeInk(): Int = if (isLightTheme()) 0xff111113.toInt() else 0xffe6e6e6.toInt()
+internal fun Context.themeMuted(): Int = if (isLightTheme()) 0xff5e5e66.toInt() else 0xffa1a1a6.toInt()
+internal fun Context.themePrimaryBtnBg(): Int = if (isLightTheme()) 0xff111113.toInt() else Color.WHITE
+internal fun Context.themePrimaryBtnText(): Int = if (isLightTheme()) Color.WHITE else Color.BLACK
+internal fun Context.themeSecondaryBtnBg(): Int = if (isLightTheme()) 0xffe5e5ea.toInt() else 0xff262626.toInt()
+
 private val ink = 0xffe6e6e6.toInt()
 private val muted = 0xffa1a1a6.toInt()
 
@@ -86,10 +104,10 @@ private fun Context.pill(words: String, primary: Boolean = true, tap: () -> Unit
         setPadding(dp(16), dp(12), dp(16), dp(12))
         filterTouchesWhenObscured = true
         stateListAnimator = null
-        setTextColor(if (primary) Color.BLACK else ink)
+        setTextColor(if (primary) themePrimaryBtnText() else themeInk())
         background = GradientDrawable().apply {
             cornerRadius = dp(100).toFloat()
-            setColor(if (primary) Color.WHITE else 0xff262626.toInt())
+            setColor(if (primary) themePrimaryBtnBg() else themeSecondaryBtnBg())
         }
         setOnClickListener { tap() }
     }
@@ -400,7 +418,7 @@ internal class SetupView(
     }
 }
 
-internal class HomeView(context: Context, start: () -> Unit, options: (View) -> Unit) :
+internal class HomeView(context: Context, versionLabel: String, start: () -> Unit, options: (View) -> Unit) :
     FrameLayout(context) {
     private val art = context.illustration(SkyView.Scene.HOME)
     private val control = FrameLayout(context)
@@ -458,12 +476,14 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPagePadding()
-            addView(context.label(context.getText(R.string.home_credit), size = 14).apply {
-                // Match the bottom baseline of the standard setup captions.
-                setLastBaselineToBottomHeight(status.paint.fontMetricsInt.descent)
-                setLinkTextColor(ink)
+            addView(context.label(context.getText(R.string.home_credit), size = 14, color = context.themeMuted()).apply {
+                setLinkTextColor(context.themeInk())
                 movementMethod = LinkMovementMethod.getInstance()
             })
+            addView(context.label(versionLabel, size = 12, color = context.themeMuted()).apply {
+                setLastBaselineToBottomHeight(status.paint.fontMetricsInt.descent)
+                alpha = 0.75f
+            }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
         }
         addView(footer, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
     }
@@ -511,23 +531,31 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
 /** Dark minimal settings screen matching DOT's setup aesthetic. */
 internal class SettingsView(
     context: Context,
+    versionLabel: String,
     initialVoiceOn: Boolean,
     initialCaptionsOn: Boolean,
     initialCallingGranted: Boolean,
     initialGalleryGranted: Boolean,
     initialColor: GeminiConfig.LogoColor,
+    initialTheme: GeminiConfig.ThemeMode,
     back: () -> Unit,
     onVoiceToggle: (Boolean) -> Unit,
     onCaptionsToggle: (Boolean) -> Unit,
     onRequestCalling: () -> Unit,
     onRequestGallery: () -> Unit,
     onColorPick: (GeminiConfig.LogoColor) -> Unit,
+    onThemePick: (GeminiConfig.ThemeMode) -> Unit,
+    onCheckUpdate: () -> Unit,
     onChangeKey: () -> Unit,
     onRemoveKey: () -> Unit
 ) : LinearLayout(context) {
     private var selectedColor = initialColor
+    private var selectedTheme = initialTheme
     private val swatches = mutableMapOf<GeminiConfig.LogoColor, View>()
     private val swatchLabels = mutableMapOf<GeminiConfig.LogoColor, TextView>()
+    private val themeButtons = mutableMapOf<GeminiConfig.ThemeMode, TextView>()
+    private val fgInk = context.themeInk()
+    private val fgMuted = context.themeMuted()
     private val previewBg = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(initialColor.accentHex)
@@ -548,13 +576,49 @@ internal class SettingsView(
         setPagePadding(top = context.dp(4))
         addView(ImageButton(context).apply {
             setImageResource(R.drawable.back)
+            setColorFilter(fgInk)
             contentDescription = "Back"
             background = null
             setOnClickListener { back() }
         }, LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = -context.dp(18) })
         addView(context.title(context.getString(R.string.settings_title)).apply {
+            setTextColor(fgInk)
             gravity = Gravity.START
         }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(20) })
+
+        // Appearance (Dark / Light / System) card
+        val themeCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(context.dp(20), context.dp(16), context.dp(20), context.dp(16))
+            background = cardBackground()
+            addView(context.label(context.getString(R.string.appearance_title), size = 17, color = fgInk, weight = 600).apply {
+                gravity = Gravity.START
+            }, MATCH_PARENT, WRAP_CONTENT)
+            addView(context.label(context.getString(R.string.appearance_desc), size = 13, color = fgMuted).apply {
+                gravity = Gravity.START
+            }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4); bottomMargin = context.dp(12) })
+            val segRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                for (mode in GeminiConfig.ThemeMode.entries) {
+                    val btn = context.label(mode.label, size = 14, color = fgInk, weight = 600).apply {
+                        setPadding(context.dp(8), context.dp(10), context.dp(8), context.dp(10))
+                        setOnClickListener {
+                            if (selectedTheme != mode) {
+                                selectedTheme = mode
+                                onThemePick(mode)
+                            }
+                        }
+                    }
+                    themeButtons[mode] = btn
+                    addView(btn, LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                        val m = context.dp(4)
+                        setMargins(m, 0, m, 0)
+                    })
+                }
+            }
+            addView(segRow, MATCH_PARENT, WRAP_CONTENT)
+        }
+        addView(themeCard, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
 
         // Voice ON/OFF card
         addView(toggleCard(
@@ -650,11 +714,16 @@ internal class SettingsView(
         }
         addView(colorCard, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(24) })
 
+        addView(context.pill(context.getString(R.string.check_updates), primary = false, tap = onCheckUpdate),
+            LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
         addView(context.pill(context.getString(R.string.change_key), primary = false, tap = onChangeKey),
             LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
         addView(context.pill(context.getString(R.string.clear_key), primary = false, tap = onRemoveKey).apply {
             setTextColor(0xffff6b6b.toInt())
         }, MATCH_PARENT, WRAP_CONTENT)
+        addView(context.label(versionLabel, size = 12, color = fgMuted).apply {
+            alpha = 0.75f
+        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(18) })
 
         updateSelection()
     }
@@ -667,10 +736,10 @@ internal class SettingsView(
             background = cardBackground()
             val textCol = LinearLayout(context).apply {
                 orientation = VERTICAL
-                addView(context.label(titleText, size = 17, color = ink, weight = 600).apply {
+                addView(context.label(titleText, size = 17, color = fgInk, weight = 600).apply {
                     gravity = Gravity.START
                 }, MATCH_PARENT, WRAP_CONTENT)
-                addView(context.label(descText, size = 13, color = if (granted) 0xff22c55e.toInt() else muted).apply {
+                addView(context.label(descText, size = 13, color = if (granted) 0xff22c55e.toInt() else fgMuted).apply {
                     gravity = Gravity.START
                 }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
             }
@@ -694,10 +763,10 @@ internal class SettingsView(
         background = cardBackground()
         val textCol = LinearLayout(context).apply {
             orientation = VERTICAL
-            addView(context.label(titleText, size = 17, color = ink, weight = 600).apply {
+            addView(context.label(titleText, size = 17, color = fgInk, weight = 600).apply {
                 gravity = Gravity.START
             }, MATCH_PARENT, WRAP_CONTENT)
-            addView(context.label(descText, size = 13, color = muted).apply {
+            addView(context.label(descText, size = 13, color = fgMuted).apply {
                 gravity = Gravity.START
             }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
         }
@@ -708,22 +777,31 @@ internal class SettingsView(
 
     private fun cardBackground() = GradientDrawable().apply {
         cornerRadius = context.dp(20).toFloat()
-        setColor(0xff141416.toInt())
-        setStroke(context.dp(1), 0x1fffffff)
+        setColor(context.themeCard())
+        setStroke(context.dp(1), context.themeStroke())
     }
 
     private fun updateSelection() {
         previewBg.setColor(selectedColor.accentHex)
+        val ringColor = if (context.isLightTheme()) 0xff111113.toInt() else Color.WHITE
         for ((color, view) in swatches) {
             val active = color == selectedColor
             view.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(color.accentHex)
-                if (active) setStroke(context.dp(3), Color.WHITE)
+                if (active) setStroke(context.dp(3), ringColor)
             }
             val scale = if (active) 1.08f else 0.94f
             view.animate().scaleX(scale).scaleY(scale).setDuration(160).start()
-            swatchLabels[color]?.setTextColor(if (active) ink else muted)
+            swatchLabels[color]?.setTextColor(if (active) fgInk else fgMuted)
+        }
+        for ((mode, btn) in themeButtons) {
+            val active = mode == selectedTheme
+            btn.setTextColor(if (active) context.themePrimaryBtnText() else fgInk)
+            btn.background = GradientDrawable().apply {
+                cornerRadius = context.dp(12).toFloat()
+                setColor(if (active) context.themePrimaryBtnBg() else context.themeSecondaryBtnBg())
+            }
         }
     }
 }

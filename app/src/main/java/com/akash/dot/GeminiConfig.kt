@@ -14,6 +14,16 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Encrypted on-device storage for Gemini API key and local DOT preferences. */
 class GeminiConfig(context: Context) {
+    enum class ThemeMode(val id: String, val label: String) {
+        DARK("dark", "Dark"),
+        LIGHT("light", "Light"),
+        SYSTEM("system", "System");
+
+        companion object {
+            fun fromId(id: String?): ThemeMode = entries.firstOrNull { it.id == id } ?: DARK
+        }
+    }
+
     enum class LogoColor(
         val id: String,
         val label: String,
@@ -42,6 +52,7 @@ class GeminiConfig(context: Context) {
         private const val VOICE_OUTPUT = "voice_output_enabled"
         private const val CAPTIONS_ENABLED = "captions_enabled"
         private const val LOGO_COLOR = "logo_color"
+        private const val THEME_MODE = "theme_mode"
         private const val ALIAS = "dot.gemini.key"
 
         fun isValidKey(raw: String?): Boolean {
@@ -84,6 +95,10 @@ class GeminiConfig(context: Context) {
     var logoColor: LogoColor
         get() = LogoColor.fromId(store.getString(LOGO_COLOR, LogoColor.BLUE.id))
         set(value) { store.edit().putString(LOGO_COLOR, value.id).apply() }
+
+    var themeMode: ThemeMode
+        get() = ThemeMode.fromId(store.getString(THEME_MODE, ThemeMode.DARK.id))
+        set(value) { store.edit().putString(THEME_MODE, value.id).apply() }
 
     private fun key(): Key {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

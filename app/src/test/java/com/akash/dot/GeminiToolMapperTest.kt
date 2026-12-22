@@ -186,4 +186,29 @@ class GeminiToolMapperTest {
             GeminiToolMapper.map("open_latest_photo", JSONObject().put("kind", "screenshot"), 0L, 0, 0)
         )
     }
+
+    @Test
+    fun mapsGalleryActionsAndUpdaterSemver() {
+        val del = GeminiToolMapper.map(
+            "gallery_action",
+            JSONObject().put("action", "delete").put("kind", "photo"),
+            0L, 0, 0
+        ) as GeminiToolMapper.Action.GalleryAction
+        assertEquals("delete", del.action)
+        assertEquals("photo", del.kind)
+
+        assertTrue(
+            GeminiToolMapper.map("gallery_action", JSONObject().put("action", "burn"), 0L, 0, 0)
+                is GeminiToolMapper.Action.Invalid
+        )
+
+        assertTrue(AppUpdater.isNewerVersion("v1.4.0", "1.3.0"))
+        assertTrue(AppUpdater.isNewerVersion("v2.0.0", "1.9.9"))
+        assertFalse(AppUpdater.isNewerVersion("v1.3.0", "1.3.0"))
+        assertFalse(AppUpdater.isNewerVersion("v1.2.1", "1.3.0"))
+
+        assertEquals(GeminiConfig.ThemeMode.DARK, GeminiConfig.ThemeMode.fromId("unknown"))
+        assertEquals(GeminiConfig.ThemeMode.LIGHT, GeminiConfig.ThemeMode.fromId("light"))
+        assertEquals(GeminiConfig.ThemeMode.SYSTEM, GeminiConfig.ThemeMode.fromId("system"))
+    }
 }

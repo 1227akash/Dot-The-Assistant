@@ -53,28 +53,29 @@ internal class GeminiSession(
         private const val INPUT_RATE = 16_000
         private const val OUTPUT_RATE = 24_000
         private const val OUTPUT_BYTES_PER_SEC = OUTPUT_RATE * 2 // 16-bit mono
-        private const val MIC_CHUNK_BYTES = 1280 // 40ms of 16kHz 16-bit LE mono PCM for lower latency
+        private const val MIC_CHUNK_BYTES = 960 // 30ms of 16kHz 16-bit LE mono PCM for fast hearing
         private const val PREBUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 140 / 1000 // 140ms jitter buffer
         private const val PLAYBACK_BUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 2 // 2.0s ring buffer (prevents underruns)
-        private const val FRAME_INTERVAL_MS = 850L
-        private const val ACTION_FRAME_DELAY_MS = 220L
-        private const val NAV_FRAME_DELAY_MS = 520L
+        private const val FRAME_INTERVAL_MS = 700L
+        private const val ACTION_FRAME_DELAY_MS = 180L
+        private const val NAV_FRAME_DELAY_MS = 480L
         private const val BACK_COOLDOWN_MS = 1200L
         private const val JPEG_QUALITY = 55
-        private const val SYSTEM_PROMPT = """You are DOT, a fast, helpful voice assistant living on the user's Android phone.
-You can see live screenshots of the phone and hear the user speak. Speak concisely, clearly, and naturally in the same language the user uses (Hindi, Hinglish, English, etc.).
+        private const val SYSTEM_PROMPT = """You are DOT, an ultra-fast, sharp voice assistant living on the user's Android phone.
+You hear Hindi, Hinglish, and English clearly. Understand casual Indian accents and mixed sentences accurately.
+Reply in 1 short, crisp sentence in the user's language. Act immediately using tools, then confirm briefly.
 Important rules:
 - Background audio from Reels, YouTube, videos, or music may play on the phone. Ignore background media audio and respond only to the user's direct voice commands.
-- ALWAYS use open_app(name) to find and open any installed app (never swipe around the home screen looking for icons). If open_app fails, call list_apps().
+- ALWAYS use open_app(name) to open any installed app. If it fails, call list_apps().
 - To call someone from Contacts by name, ALWAYS use call_contact(name).
-- To take a photo, flip camera, switch to video mode, or start/stop video recording, ALWAYS use camera_action(action) instead of guessing shutter button coordinates.
-- To open/show photos, screenshots, or videos from Gallery, ALWAYS use open_latest_photo(kind) first (or tap_text inside Gallery).
-- To play, pause, skip, or change volume of ANY video or music (YouTube, Reels, Spotify, etc.), ALWAYS use media_control(action) instead of tapping the video.
-- To open a specific chat (WhatsApp, Instagram, Telegram, Messages) or tap ANY labeled button/item, ALWAYS use tap_text(text) first (or get_screen_elements() to inspect exact labels & coordinates) — NEVER guess Y coordinates on chat lists.
-- Call press_key("back") ONLY ONCE per user request and wait for the fresh screenshot before deciding anything else.
-- For scroll: use direction "down" to see lower content / next reel, "up" or "pull_down" to go back up / previous reel / pull to refresh. For the notification shade, use press_key("notifications").
-- For untitled icon taps, coordinates (x, y, from_x, from_y, to_x, to_y) are normalized from 0 to 1000 (top-left is 0,0; bottom-right is 1000,1000).
-- Never enter passwords or bypass system permission prompts. Ask the user to complete sensitive steps themselves.
+- To take a photo, flip camera, switch to video mode, or start/stop video recording, ALWAYS use camera_action(action).
+- To open, share, delete, favorite, edit, or view info of photos/videos in Gallery, ALWAYS use gallery_action(action, kind) or open_latest_photo(kind). Before deleting a photo/video, confirm quickly with the user unless they explicitly asked to delete it.
+- To play, pause, skip, or change volume of ANY video or music, ALWAYS use media_control(action) instead of tapping the video.
+- To open a specific chat or tap ANY labeled button/item, ALWAYS use tap_text(text) first (or get_screen_elements()).
+- Call press_key("back") ONLY ONCE per request and wait for the fresh screenshot.
+- For scroll: "down" = next reel / lower content; "up"/"pull_down" = previous reel / pull to refresh; "notifications" = shade.
+- For untitled icon taps, coordinates are normalized 0..1000 (top-left 0,0; bottom-right 1000,1000).
+- Never enter passwords or bypass system permission prompts.
 - Call end_session when the user says stop, bye, or asks to close DOT."""
     }
 
@@ -208,10 +209,13 @@ Important rules:
                     JSONObject().put(
                         "automaticActivityDetection",
                         JSONObject()
+                            .put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
                             .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                            .put("silenceDurationMs", 400)
+                            .put("prefixPaddingMs", 120)
+                            .put("silenceDurationMs", 320)
                     )
                 )
+                .put("inputAudioTranscription", JSONObject())
                 .put("outputAudioTranscription", JSONObject())
                 .put(
                     "systemInstruction",
@@ -354,6 +358,7 @@ Important rules:
             is GeminiToolMapper.Action.CallContact -> handleCallContact(id, name, action.query)
             is GeminiToolMapper.Action.CameraAction -> handleCameraAction(id, name, action.action)
             is GeminiToolMapper.Action.OpenLatestMedia -> handleOpenLatestMedia(id, name, action.kind)
+            is GeminiToolMapper.Action.GalleryAction -> handleGalleryAction(id, name, action.action, action.kind)
             is GeminiToolMapper.Action.MediaControl -> handleMediaControl(id, name, action.action)
             GeminiToolMapper.Action.OpenNotifications -> {
                 main.post {
@@ -486,6 +491,108 @@ Important rules:
                     val hint = SkydiveNodeFinder.listElements(ax, bounds, limit = 25)
                     sendToolResponse(id, name, false, "Button for '$action' not found. Visible: $hint")
                 }
+            }
+        }
+    }
+
+    private fun handleGalleryAction(id: String, name: String, action: String, kind: String) {
+        if (action == "open") {
+            handleOpenLatestMedia(id, name, kind)
+            return
+        }
+        if (action == "share") {
+            val target = findLatestMediaUri(kind)
+            if (target == null) {
+                sendToolResponse(id, name, false, "No $kind found (or Photos & gallery permission not granted in DOT Settings).")
+                return
+            }
+            val (uri, mime, displayName) = target
+            main.post {
+                if (closed) return@post
+                val ok = runCatching {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = mime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(share, "Share $displayName")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ax.startActivity(chooser)
+                    true
+                }.getOrDefault(false)
+                if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+                sendToolResponse(id, name, ok, if (ok) "Opened share sheet for $displayName" else "Could not share $displayName")
+            }
+            return
+        }
+        if (action == "delete") {
+            // Prefer tapping the visible Trash/Delete button if a photo/video is already open in Gallery.
+            main.post {
+                if (closed) return@post
+                val bounds = owner.screenBounds()
+                val deleteLabels = listOf(
+                    "delete", "trash", "move to bin", "move to trash", "bin", "recycle",
+                    "btn_delete", "action_delete", "menu_delete", "delete_button"
+                )
+                val match = if (bounds != null) SkydiveNodeFinder.findByAny(ax, deleteLabels, bounds) else null
+                if (match != null) {
+                    owner.tapExactScreen(match.centerX, match.centerY, false) { ok ->
+                        if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                        sendToolResponse(id, name, ok,
+                            if (ok) "Tapped '${match.label}'. Ask user to confirm deletion if prompted."
+                            else "Delete tap failed")
+                    }
+                } else {
+                    // Fallback: attempt scoped MediaStore delete for the latest matching item.
+                    val latest = findLatestMediaUri(kind)
+                    if (latest == null) {
+                        sendToolResponse(id, name, false, "Open the photo in Gallery first, or grant Photos & gallery permission in Settings.")
+                        return@post
+                    }
+                    val deleted = runCatching {
+                        owner.contentResolver.delete(latest.first, null, null) > 0
+                    }.getOrElse { false }
+                    if (deleted) {
+                        sendToolResponse(id, name, true, "Deleted ${latest.third}.")
+                    } else {
+                        // Open the item so Android shows its native Delete button clearly.
+                        runCatching {
+                            val view = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(latest.first, latest.second)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            ax.startActivity(view)
+                        }
+                        sendToolResponse(id, name, false,
+                            "Android requires confirmation to delete ${latest.third}. Opened it in Gallery — now tap Delete.")
+                    }
+                }
+            }
+            return
+        }
+
+        // For favorite, info, edit: tap the matching Gallery control button on screen.
+        main.post {
+            if (closed) return@post
+            val bounds = owner.screenBounds()
+            if (bounds == null) {
+                sendToolResponse(id, name, false, "Screen unavailable")
+                return@post
+            }
+            val labels = when (action) {
+                "favorite" -> listOf("favorite", "favourite", "heart", "like", "star", "add to favorites", "btn_favorite", "menu_favorite")
+                "info" -> listOf("info", "details", "properties", "more info", "btn_info", "menu_info")
+                "edit" -> listOf("edit", "modify", "adjust", "btn_edit", "menu_edit")
+                else -> emptyList()
+            }
+            val match = SkydiveNodeFinder.findByAny(ax, labels, bounds)
+            if (match != null) {
+                owner.tapExactScreen(match.centerX, match.centerY, false) { ok ->
+                    if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                    sendToolResponse(id, name, ok, if (ok) "Tapped '${match.label}'" else "Tap failed")
+                }
+            } else {
+                sendToolResponse(id, name, false, "Button for '$action' not visible on screen. Open the photo first.")
             }
         }
     }
