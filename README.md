@@ -2,15 +2,17 @@
 
 An Android voice & screen assistant powered by the **Gemini Live API** (`gemini-4-live`) — free for anyone with a Google AI Studio API key (no ChatGPT Pro subscription required).
 
-**[Download Latest Release (v1.0.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
+**[Download Latest Release (v1.1.0)](https://github.com/1227akash/Dot-The-Assistant/releases/latest)** — works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
 
 ## Features
 
-- **Smooth Gemini Live voice** — jitter-buffered 24 kHz audio output with dedicated playback thread, hardware echo cancellation (`AcousticEchoCanceler`), noise suppression, and instant barge-in.
+- **Smooth Gemini Live voice + Reel/video ducking** — jitter-buffered 24 kHz audio output (`THREAD_PRIORITY_URGENT_AUDIO`), hardware echo cancellation & noise suppression, and automatic `AudioFocus` ducking (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`) so DOT hears your commands even when Reels/YouTube play loudly.
+- **Direct app finder & reliable taps** — new `open_app` / `list_apps` tools with smart fuzzy matching launch any installed app instantly, plus improved 75 ms tap duration and flicker-safe gesture dispatch.
 - **Fast responses** — `thinkingLevel: MINIMAL`, fast VAD end-of-speech detection, 40 ms mic streaming chunks, duplicate-frame skipping, and immediate post-action screenshots.
 - **Settings** — open **••• → Settings** to:
-  - Toggle **Assistant voice ON/OFF** (quiet captions-only mode when off).
-  - Switch **DOT logo color** across 6 adaptive launcher icons (`Blue`, `Emerald`, `Violet`, `Coral`, `Amber`, `Rose`).
+  - Toggle **Assistant voice ON/OFF**.
+  - Toggle **Captions ON/OFF** when assistant voice is off.
+  - Switch **DOT logo color** across 6 adaptive launcher icons (`Blue`, `Emerald`, `Violet`, `Coral`, `Amber`, `Rose`) in a clean 2×3 grid.
   - Change or remove your encrypted **Gemini API key**.
 - **Same sleek UI & controls layout** — interactive foil-pouch intro, setup guide, Home circle button, Quick Settings tile, Home Screen widget, floating cursor, highlights, and Accessibility safety guards.
 

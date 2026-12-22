@@ -512,18 +512,26 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
 internal class SettingsView(
     context: Context,
     initialVoiceOn: Boolean,
+    initialCaptionsOn: Boolean,
     initialColor: GeminiConfig.LogoColor,
     back: () -> Unit,
     onVoiceToggle: (Boolean) -> Unit,
+    onCaptionsToggle: (Boolean) -> Unit,
     onColorPick: (GeminiConfig.LogoColor) -> Unit,
     onChangeKey: () -> Unit,
     onRemoveKey: () -> Unit
 ) : LinearLayout(context) {
     private var selectedColor = initialColor
     private val swatches = mutableMapOf<GeminiConfig.LogoColor, View>()
+    private val swatchLabels = mutableMapOf<GeminiConfig.LogoColor, TextView>()
     private val previewBg = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(initialColor.accentHex)
+    }
+    private val captionsSwitch = Switch(context).apply {
+        isChecked = initialCaptionsOn
+        contentDescription = context.getString(R.string.captions_title)
+        setOnCheckedChangeListener { _, checked -> onCaptionsToggle(checked) }
     }
     private val voiceSwitch = Switch(context).apply {
         isChecked = initialVoiceOn
@@ -542,33 +550,26 @@ internal class SettingsView(
         }, LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = -context.dp(18) })
         addView(context.title(context.getString(R.string.settings_title)).apply {
             gravity = Gravity.START
-        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(24) })
+        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(20) })
 
         // Voice ON/OFF card
-        val voiceCard = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(20), context.dp(18), context.dp(16), context.dp(18))
-            background = cardBackground()
-            val textCol = LinearLayout(context).apply {
-                orientation = VERTICAL
-                addView(context.label(context.getString(R.string.voice_output_title), size = 17, color = ink, weight = 600).apply {
-                    gravity = Gravity.START
-                }, MATCH_PARENT, WRAP_CONTENT)
-                addView(context.label(context.getString(R.string.voice_output_desc), size = 13, color = muted).apply {
-                    gravity = Gravity.START
-                }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
-            }
-            addView(textCol, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = context.dp(12) })
-            addView(voiceSwitch, WRAP_CONTENT, WRAP_CONTENT)
-            setOnClickListener { voiceSwitch.isChecked = !voiceSwitch.isChecked }
-        }
-        addView(voiceCard, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(16) })
+        addView(toggleCard(
+            context.getString(R.string.voice_output_title),
+            context.getString(R.string.voice_output_desc),
+            voiceSwitch
+        ), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
 
-        // Logo color picker card
+        // Captions ON/OFF card
+        addView(toggleCard(
+            context.getString(R.string.captions_title),
+            context.getString(R.string.captions_desc),
+            captionsSwitch
+        ), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(16) })
+
+        // Logo color picker card (2 rows × 3 columns so every color fits cleanly on all phones)
         val colorCard = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(context.dp(20), context.dp(18), context.dp(20), context.dp(20))
+            setPadding(context.dp(18), context.dp(18), context.dp(18), context.dp(18))
             background = cardBackground()
             val header = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -591,28 +592,41 @@ internal class SettingsView(
             }
             addView(header, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(18) })
 
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            for (color in GeminiConfig.LogoColor.entries) {
-                val dot = View(context).apply {
-                    contentDescription = color.label
-                    setOnClickListener {
-                        if (selectedColor != color) {
-                            selectedColor = color
-                            updateSelection()
-                            onColorPick(color)
-                        }
-                    }
+            val colors = GeminiConfig.LogoColor.entries
+            for (rowStart in colors.indices step 3) {
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER
                 }
-                swatches[color] = dot
-                row.addView(dot, LayoutParams(context.dp(40), context.dp(40)).apply {
-                    val m = context.dp(5)
-                    setMargins(m, 0, m, 0)
+                for (i in rowStart until minOf(rowStart + 3, colors.size)) {
+                    val color = colors[i]
+                    val cell = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        setPadding(context.dp(4), context.dp(8), context.dp(4), context.dp(8))
+                        setOnClickListener {
+                            if (selectedColor != color) {
+                                selectedColor = color
+                                updateSelection()
+                                onColorPick(color)
+                            }
+                        }
+                        val dot = View(context).apply {
+                            contentDescription = color.label
+                            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                        }
+                        val name = context.label(color.label, size = 12, color = muted, weight = 500)
+                        swatches[color] = dot
+                        swatchLabels[color] = name
+                        addView(dot, LayoutParams(context.dp(40), context.dp(40)))
+                        addView(name, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(6) })
+                    }
+                    row.addView(cell, LayoutParams(0, WRAP_CONTENT, 1f))
+                }
+                addView(row, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    if (rowStart > 0) topMargin = context.dp(6)
                 })
             }
-            addView(row, MATCH_PARENT, WRAP_CONTENT)
         }
         addView(colorCard, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(24) })
 
@@ -625,6 +639,25 @@ internal class SettingsView(
         updateSelection()
     }
 
+    private fun toggleCard(titleText: String, descText: String, toggle: Switch) = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(20), context.dp(16), context.dp(16), context.dp(16))
+        background = cardBackground()
+        val textCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(context.label(titleText, size = 17, color = ink, weight = 600).apply {
+                gravity = Gravity.START
+            }, MATCH_PARENT, WRAP_CONTENT)
+            addView(context.label(descText, size = 13, color = muted).apply {
+                gravity = Gravity.START
+            }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
+        }
+        addView(textCol, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = context.dp(12) })
+        addView(toggle, WRAP_CONTENT, WRAP_CONTENT)
+        setOnClickListener { toggle.isChecked = !toggle.isChecked }
+    }
+
     private fun cardBackground() = GradientDrawable().apply {
         cornerRadius = context.dp(20).toFloat()
         setColor(0xff141416.toInt())
@@ -634,13 +667,15 @@ internal class SettingsView(
     private fun updateSelection() {
         previewBg.setColor(selectedColor.accentHex)
         for ((color, view) in swatches) {
+            val active = color == selectedColor
             view.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(color.accentHex)
-                if (color == selectedColor) setStroke(context.dp(3), Color.WHITE)
+                if (active) setStroke(context.dp(3), Color.WHITE)
             }
-            val scale = if (color == selectedColor) 1.08f else 0.92f
+            val scale = if (active) 1.08f else 0.94f
             view.animate().scaleX(scale).scaleY(scale).setDuration(160).start()
+            swatchLabels[color]?.setTextColor(if (active) ink else muted)
         }
     }
 }

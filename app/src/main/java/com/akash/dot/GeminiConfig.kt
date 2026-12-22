@@ -40,6 +40,7 @@ class GeminiConfig(context: Context) {
         private const val PREFS = "gemini_config"
         private const val KEY_ENTRY = "api_key"
         private const val VOICE_OUTPUT = "voice_output_enabled"
+        private const val CAPTIONS_ENABLED = "captions_enabled"
         private const val LOGO_COLOR = "logo_color"
         private const val ALIAS = "dot.gemini.key"
 
@@ -75,6 +76,10 @@ class GeminiConfig(context: Context) {
     var voiceOutputEnabled: Boolean
         get() = store.getBoolean(VOICE_OUTPUT, true)
         set(value) { store.edit().putBoolean(VOICE_OUTPUT, value).apply() }
+
+    var captionsEnabled: Boolean
+        get() = store.getBoolean(CAPTIONS_ENABLED, true)
+        set(value) { store.edit().putBoolean(CAPTIONS_ENABLED, value).apply() }
 
     var logoColor: LogoColor
         get() = LogoColor.fromId(store.getString(LOGO_COLOR, LogoColor.BLUE.id))

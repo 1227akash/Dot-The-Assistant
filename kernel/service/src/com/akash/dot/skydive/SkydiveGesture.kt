@@ -76,7 +76,7 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         when (method) {
             "skydive_cursor" -> done(true)
             "click" -> dispatch(StrokeDescription(at(x, y), 0,
-                if (p.optString("mouse_button") == "right") 600 else 45), done)
+                if (p.optString("mouse_button") == "right") 600 else 75), done)
             "drag" -> when (phase) {
                 "down" -> {
                     lastId = id

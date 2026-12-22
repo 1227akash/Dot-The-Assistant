@@ -95,4 +95,35 @@ class GeminiToolMapperTest {
         assertEquals(6, GeminiConfig.LogoColor.entries.size)
         assertEquals(6, GeminiConfig.LogoColor.entries.map { it.aliasClass }.toSet().size)
     }
+
+    @Test
+    fun matchesInstalledAppsByFuzzyName() {
+        val apps = listOf(
+            GeminiToolMapper.InstalledApp("WhatsApp", "com.whatsapp"),
+            GeminiToolMapper.InstalledApp("YouTube", "com.google.android.youtube"),
+            GeminiToolMapper.InstalledApp("Instagram", "com.instagram.android"),
+            GeminiToolMapper.InstalledApp("Google Maps", "com.google.android.apps.maps"),
+            GeminiToolMapper.InstalledApp("Chrome", "com.android.chrome")
+        )
+        assertEquals("com.whatsapp", GeminiToolMapper.matchApp("whats app", apps)?.packageName)
+        assertEquals("com.google.android.youtube", GeminiToolMapper.matchApp("youtube", apps)?.packageName)
+        assertEquals("com.instagram.android", GeminiToolMapper.matchApp("insta", apps)?.packageName)
+        assertEquals("com.google.android.apps.maps", GeminiToolMapper.matchApp("maps", apps)?.packageName)
+        assertNull(GeminiToolMapper.matchApp("nonexistent_app_xyz", apps))
+    }
+
+    @Test
+    fun openAppAndListAppsWorkWithoutFrame() {
+        assertEquals(
+            GeminiToolMapper.Action.ListApps,
+            GeminiToolMapper.map("list_apps", JSONObject(), 0L, 0, 0)
+        )
+        assertEquals(
+            GeminiToolMapper.Action.OpenApp("YouTube"),
+            GeminiToolMapper.map("open_app", JSONObject().put("name", "YouTube"), 0L, 0, 0)
+        )
+        assertTrue(
+            GeminiToolMapper.map("open_app", JSONObject().put("name", "   "), 0L, 0, 0) is GeminiToolMapper.Action.Invalid
+        )
+    }
 }

@@ -4,10 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-/** Maps Gemini Live normalized (0..1000) tool calls to DOT's local Accessibility actions. */
+/** Maps Gemini Live normalized (0..1000) tool calls to DOT's local Accessibility & app actions. */
 internal object GeminiToolMapper {
+    data class InstalledApp(val label: String, val packageName: String)
+
     sealed class Action {
         data class Dispatch(val method: String, val params: JSONObject) : Action()
+        object ListApps : Action()
+        data class OpenApp(val query: String) : Action()
         object GoHome : Action()
         object EndSession : Action()
         data class Invalid(val reason: String) : Action()
@@ -24,7 +28,72 @@ internal object GeminiToolMapper {
         return ((clamped / 1000.0) * (size - 1)).roundToInt().coerceIn(0, size - 1)
     }
 
+    /** Smart fuzzy lookup for finding installed apps by spoken name (case-insensitive, spaces stripped). */
+    fun matchApp(query: String, apps: List<InstalledApp>): InstalledApp? {
+        val q = query.trim().lowercase()
+        if (q.isEmpty() || apps.isEmpty()) return null
+        val qCompact = q.replace(Regex("[^a-z0-9]"), "")
+
+        // 1. Exact label match
+        apps.firstOrNull { it.label.lowercase() == q }?.let { return it }
+        // 2. Compact exact match (e.g. "whats app" -> "WhatsApp")
+        if (qCompact.isNotEmpty()) {
+            apps.firstOrNull { it.label.lowercase().replace(Regex("[^a-z0-9]"), "") == qCompact }?.let { return it }
+        }
+        // 3. Prefix match on label
+        apps.firstOrNull { it.label.lowercase().startsWith(q) }?.let { return it }
+        // 4. Contains match on label
+        apps.filter { it.label.lowercase().contains(q) }
+            .minByOrNull { it.label.length }?.let { return it }
+        // 5. Compact contains match (handles "playstore", "googlemaps", etc.)
+        if (qCompact.length >= 3) {
+            apps.filter { it.label.lowercase().replace(Regex("[^a-z0-9]"), "").contains(qCompact) }
+                .minByOrNull { it.label.length }?.let { return it }
+        }
+        // 6. Package name match (e.g. "chrome", "instagram", "youtube")
+        if (qCompact.length >= 3) {
+            apps.filter { it.packageName.lowercase().contains(qCompact) }
+                .minByOrNull { it.packageName.length }?.let { return it }
+        }
+        return null
+    }
+
     fun map(name: String, args: JSONObject, epoch: Long, frameW: Int, frameH: Int): Action {
+        // App launch & session tools do not require a screen frame.
+        when (name) {
+            "list_apps" -> return Action.ListApps
+            "open_app" -> {
+                val appName = args.optString("name", "").trim()
+                return if (appName.isEmpty()) Action.Invalid("App name is required")
+                else Action.OpenApp(appName)
+            }
+            "end_session" -> return Action.EndSession
+            "press_key" -> {
+                val raw = args.optString("key").lowercase()
+                if (raw == "home") return Action.GoHome
+                if (raw in setOf("all_apps", "apps", "spotlight")) {
+                    return Action.Dispatch("press_key", JSONObject().put("input_window", epoch).put("key", "spotlight"))
+                }
+                if (raw in setOf("back", "esc", "escape", "enter", "return", "backspace", "delete", "tab")) {
+                    return Action.Dispatch("press_key", JSONObject().put("input_window", epoch).put("key", raw))
+                }
+                return Action.Invalid("Unsupported key: $raw")
+            }
+            "type_text" -> {
+                val text = args.optString("text", "")
+                if (text.isEmpty() || text.length > 8192) return Action.Invalid("text must be 1..8192 characters")
+                return Action.Dispatch("type_text", JSONObject().put("input_window", epoch).put("text", text))
+            }
+            "show_message" -> {
+                val text = args.optString("text", "").trim()
+                if (text.isEmpty()) return Action.Invalid("text is required")
+                return Action.Dispatch("skydive_label", JSONObject().put("input_window", epoch).put("text", text.take(240)))
+            }
+            "clear_highlights" -> {
+                return Action.Dispatch("skydive_ink", JSONObject().put("input_window", epoch).put("clear", true))
+            }
+        }
+
         if (frameW <= 0 || frameH <= 0) return Action.Invalid("No screen frame available yet")
         return when (name) {
             "tap" -> {
@@ -80,31 +149,6 @@ internal object GeminiToolMapper {
                         .put("to_y", ty)
                 )
             }
-            "type_text" -> {
-                val text = args.optString("text", "")
-                if (text.isEmpty() || text.length > 8192) return Action.Invalid("text must be 1..8192 characters")
-                Action.Dispatch(
-                    "type_text",
-                    JSONObject()
-                        .put("input_window", epoch)
-                        .put("text", text)
-                )
-            }
-            "press_key" -> {
-                val raw = args.optString("key").lowercase()
-                when (raw) {
-                    "home" -> Action.GoHome
-                    "all_apps", "apps", "spotlight" -> Action.Dispatch(
-                        "press_key",
-                        JSONObject().put("input_window", epoch).put("key", "spotlight")
-                    )
-                    "back", "esc", "escape", "enter", "return", "backspace", "delete", "tab" -> Action.Dispatch(
-                        "press_key",
-                        JSONObject().put("input_window", epoch).put("key", raw)
-                    )
-                    else -> Action.Invalid("Unsupported key: $raw")
-                }
-            }
             "draw_highlight" -> {
                 if (!args.has("x") || !args.has("y")) return Action.Invalid("Missing x or y")
                 val x = scaleCoord(args.optInt("x"), frameW)
@@ -119,24 +163,19 @@ internal object GeminiToolMapper {
                 if (text.isNotEmpty()) params.put("text", text.take(200))
                 Action.Dispatch("skydive_ink", params)
             }
-            "clear_highlights" -> Action.Dispatch(
-                "skydive_ink",
-                JSONObject().put("input_window", epoch).put("clear", true)
-            )
-            "show_message" -> {
-                val text = args.optString("text", "").trim()
-                if (text.isEmpty()) return Action.Invalid("text is required")
-                Action.Dispatch(
-                    "skydive_label",
-                    JSONObject().put("input_window", epoch).put("text", text.take(240))
-                )
-            }
-            "end_session" -> Action.EndSession
             else -> Action.Invalid("Unknown tool: $name")
         }
     }
 
     fun functionDeclarations(): JSONArray = JSONArray()
+        .put(fn("open_app", "Directly find and open an installed app by its name (ALWAYS prefer this over searching the home screen).", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("name", JSONObject().put("type", "STRING").put("description", "App name such as YouTube, WhatsApp, Instagram, Settings, Chrome, Camera")))
+            .put("required", JSONArray().put("name"))))
+        .put(fn("list_apps", "List installed launchable app names on this phone if open_app could not find an app.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject())))
         .put(fn("tap", "Tap on the Android screen at normalized coordinates (0..1000).", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()

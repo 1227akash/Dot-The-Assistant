@@ -39,7 +39,8 @@ internal class GeminiSession(
     private val projectionIntent: Intent,
     private var size: Pair<Int, Int>,
     private val apiKey: String,
-    initialVoiceOutput: Boolean
+    initialVoiceOutput: Boolean,
+    initialCaptionsEnabled: Boolean
 ) : AutoCloseable {
     companion object {
         private const val INPUT_RATE = 16_000
@@ -53,9 +54,11 @@ internal class GeminiSession(
         private const val JPEG_QUALITY = 55
         private const val SYSTEM_PROMPT = """You are DOT, a fast, helpful voice assistant living on the user's Android phone.
 You can see live screenshots of the phone and hear the user speak. Speak concisely, clearly, and naturally in the same language the user uses (Hindi, Hinglish, English, etc.).
-Use the provided tools to operate apps on the user's behalf:
-- All coordinates (x, y, from_x, from_y, to_x, to_y) are normalized from 0 to 1000 (top-left is 0,0; bottom-right is 1000,1000).
-- Wait for a fresh screenshot after taking an action before taking the next step.
+Important rules:
+- Background audio from Reels, YouTube, videos, or music may play on the phone. Ignore background media audio and respond only to the user's direct voice commands.
+- ALWAYS use open_app(name) to find and open any installed app (never waste time swiping around the home screen looking for icons). If open_app fails, call list_apps() to see exact installed app names.
+- For on-screen taps and swipes, all coordinates (x, y, from_x, from_y, to_x, to_y) are normalized from 0 to 1000 (top-left is 0,0; bottom-right is 1000,1000). Aim accurately at the center of the button or text.
+- After taking an action, wait for the fresh screenshot before taking the next step.
 - Never enter passwords or bypass system permission prompts. Ask the user to complete sensitive steps themselves.
 - Call end_session when the user says stop, bye, or asks to close DOT."""
     }
@@ -73,11 +76,16 @@ Use the provided tools to operate apps on the user's behalf:
     @Volatile private var micEnabled = false
     @Volatile var voiceOutputEnabled = initialVoiceOutput
         private set
+    @Volatile var captionsEnabled = initialCaptionsEnabled
+        private set
     @Volatile private var lastFrameW = 0
     @Volatile private var lastFrameH = 0
     @Volatile private var lastFrameSentAt = 0L
     @Volatile private var lastFrameHash = 0L
     @Volatile private var forceNextFrameAt = 0L
+
+    private val audioManager by lazy { owner.getSystemService(AudioManager::class.java) }
+    private var focusRequest: AudioFocusRequest? = null
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -224,7 +232,7 @@ Use the provided tools to operate apps on the user's behalf:
                 captionBuffer.setLength(0)
             }
             content.optJSONObject("outputTranscription")?.optString("text")?.let { chunk ->
-                if (!voiceOutputEnabled && chunk.isNotEmpty()) {
+                if (!voiceOutputEnabled && captionsEnabled && chunk.isNotEmpty()) {
                     captionBuffer.append(chunk)
                     val shown = captionBuffer.toString().trim()
                     if (shown.isNotEmpty()) {
@@ -274,6 +282,32 @@ Use the provided tools to operate apps on the user's behalf:
         val action = GeminiToolMapper.map(name, args, owner.generation, lastFrameW, lastFrameH)
         when (action) {
             is GeminiToolMapper.Action.Invalid -> sendToolResponse(id, name, false, action.reason)
+            GeminiToolMapper.Action.ListApps -> {
+                val apps = queryInstalledApps()
+                val names = apps.map { it.label }.distinct().sorted()
+                sendToolResponse(id, name, true, names.take(150).joinToString(", "))
+            }
+            is GeminiToolMapper.Action.OpenApp -> {
+                val apps = queryInstalledApps()
+                val match = GeminiToolMapper.matchApp(action.query, apps)
+                if (match == null) {
+                    val sample = apps.map { it.label }.distinct().sorted().take(40).joinToString(", ")
+                    sendToolResponse(id, name, false, "App '${action.query}' not found. Installed apps include: $sample")
+                } else {
+                    main.post {
+                        if (closed) return@post
+                        val ok = runCatching {
+                            val launch = owner.packageManager.getLaunchIntentForPackage(match.packageName)
+                                ?: return@runCatching false
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            ax.startActivity(launch)
+                            true
+                        }.getOrDefault(false)
+                        if (ok) scheduleQuickFrame()
+                        sendToolResponse(id, name, ok, if (ok) "Opened ${match.label}" else "Could not open ${match.label}")
+                    }
+                }
+            }
             GeminiToolMapper.Action.GoHome -> {
                 main.post {
                     if (closed) return@post
@@ -346,6 +380,43 @@ Use the provided tools to operate apps on the user's behalf:
         }
     }
 
+    private fun queryInstalledApps(): List<GeminiToolMapper.InstalledApp> {
+        val pm = owner.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return runCatching {
+            pm.queryIntentActivities(intent, 0).mapNotNull { info ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                if (pkg == owner.packageName) return@mapNotNull null
+                val label = info.loadLabel(pm)?.toString()?.trim().orEmpty()
+                if (label.isEmpty()) return@mapNotNull null
+                GeminiToolMapper.InstalledApp(label, pkg)
+            }.distinctBy { it.packageName }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun requestDuckFocus() {
+        val mgr = audioManager ?: return
+        if (focusRequest != null) return
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { }
+            .build()
+        val result = runCatching { mgr.requestAudioFocus(req) }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusRequest = req
+    }
+
+    private fun abandonDuckFocus() {
+        val mgr = audioManager ?: return
+        val req = focusRequest ?: return
+        focusRequest = null
+        runCatching { mgr.abandonAudioFocusRequest(req) }
+    }
+
     fun setVoiceOutputEnabled(enabled: Boolean) {
         if (closed || voiceOutputEnabled == enabled) return
         voiceOutputEnabled = enabled
@@ -354,6 +425,11 @@ Use the provided tools to operate apps on the user's behalf:
         } else {
             flushAudioOutput()
         }
+    }
+
+    fun setCaptionsEnabled(enabled: Boolean) {
+        captionsEnabled = enabled
+        if (!enabled) captionBuffer.setLength(0)
     }
 
     private fun startPlaybackEngine() {
@@ -466,8 +542,11 @@ Use the provided tools to operate apps on the user's behalf:
         if (closed || (enabled && owner.muted != false)) return
         micEnabled = enabled
         if (enabled) {
+            // Duck background Reels/YouTube/music so DOT hears the user clearly.
+            requestDuckFocus()
             if (micThread == null) startMicLoop()
         } else {
+            abandonDuckFocus()
             val endMsg = JSONObject().put("realtimeInput", JSONObject().put("audioStreamEnd", true))
             sendJson(endMsg.toString())
         }
@@ -597,10 +676,10 @@ Use the provided tools to operate apps on the user's behalf:
                 }
                 lastFrameHash = hash
                 lastFrameSentAt = now
-                lastFrameW = frameW
-                lastFrameH = frameH
                 main.post {
                     if (!closed && owner.frame(epoch, now, frameW, frameH)) {
+                        lastFrameW = frameW
+                        lastFrameH = frameH
                         val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
                         val msg = JSONObject().put(
                             "realtimeInput",
@@ -668,6 +747,7 @@ Use the provided tools to operate apps on the user's behalf:
         setupReady = false
         runCatching { ws?.close(1000, "Session ended") }
         ws = null
+        abandonDuckFocus()
         runCatching { echoCanceler?.release() }
         echoCanceler = null
         runCatching { noiseSuppressor?.release() }

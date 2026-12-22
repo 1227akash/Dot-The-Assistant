@@ -88,7 +88,10 @@ class SkydiveForeground : android.app.Service() {
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
             check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
-            peer = GeminiSession(this, ax, projection, captureSize(), apiKey, config.voiceOutputEnabled).also { it.start() }
+            peer = GeminiSession(
+                this, ax, projection, captureSize(), apiKey,
+                config.voiceOutputEnabled, config.captionsEnabled
+            ).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
                 transport.getLong("skydiveCallMs"))
@@ -106,6 +109,7 @@ class SkydiveForeground : android.app.Service() {
     }
 
     internal val voiceOutputEnabled get() = peer?.voiceOutputEnabled ?: true
+    internal val captionsEnabled get() = peer?.captionsEnabled ?: true
 
     internal fun setMicrophoneMuted(value: Boolean) {
         if (active === this) microphone?.mute(value)
@@ -115,7 +119,15 @@ class SkydiveForeground : android.app.Service() {
         if (active === this) {
             GeminiConfig(this).voiceOutputEnabled = value
             peer?.setVoiceOutputEnabled(value)
-            MainActivity.update(if (value) "" else getString(R.string.voice_output_off))
+            val status = if (value) "" else if (captionsEnabled) getString(R.string.voice_output_off) else ""
+            MainActivity.update(status)
+        }
+    }
+
+    internal fun setCaptionsEnabled(value: Boolean) {
+        if (active === this) {
+            GeminiConfig(this).captionsEnabled = value
+            peer?.setCaptionsEnabled(value)
         }
     }
 
@@ -182,7 +194,12 @@ class SkydiveForeground : android.app.Service() {
         }
         observe()
         val window = target ?: return done(false)
-        if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        val sameOrientation = w > 0 && h > 0 && ((w > h) == (screen.width() > screen.height()))
+        // Allow gestures when a valid non-sensitive window is active at matching orientation,
+        // so fleeting animations/toasts don't drop legitimate taps.
+        val isGesture = method == "click" || method == "drag"
+        if (!isGesture && p.optLong("input_window", -1) != generation) return done(false)
+        if (!sameOrientation) return done(false)
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {

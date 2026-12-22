@@ -127,11 +127,16 @@ class MainActivity : ComponentActivity() {
             Page.SETTINGS -> SettingsView(
                 this,
                 initialVoiceOn = gemini.voiceOutputEnabled,
+                initialCaptionsOn = gemini.captionsEnabled,
                 initialColor = gemini.logoColor,
                 back = { show(Page.HOME) },
                 onVoiceToggle = { enabled ->
                     gemini.voiceOutputEnabled = enabled
                     SkydiveForeground.active?.setVoiceOutputEnabled(enabled)
+                },
+                onCaptionsToggle = { enabled ->
+                    gemini.captionsEnabled = enabled
+                    SkydiveForeground.active?.setCaptionsEnabled(enabled)
                 },
                 onColorPick = { color ->
                     gemini.logoColor = color
@@ -339,6 +344,14 @@ class MainActivity : ComponentActivity() {
                     session.setVoiceOutputEnabled(!voiceOn)
                     true
                 }
+            if (!voiceOn) {
+                val captionsOn = session.captionsEnabled
+                options.menu.add(if (captionsOn) "Hide captions" else "Show captions")
+                    .setOnMenuItemClickListener {
+                        session.setCaptionsEnabled(!captionsOn)
+                        true
+                    }
+            }
             options.setOnDismissListener { popup = null }
             popup = options
             return options.show()

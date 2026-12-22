@@ -9,7 +9,9 @@
     <string name="settings">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="voice_output_title">Assistant voice</string>
-    <string name="voice_output_desc">Speak replies out loud. Turn off for quiet captions only.</string>
+    <string name="voice_output_desc">Speak replies out loud. Turn off for quiet mode.</string>
+    <string name="captions_title">Captions</string>
+    <string name="captions_desc">Show DOT\'s text replies on screen when voice is off.</string>
     <string name="logo_color_title">DOT logo color</string>
     <string name="logo_color_desc">Choose your launcher icon and accent color.</string>
     <string name="logo_color_applied">DOT logo updated. Your home screen icon may take a moment to refresh.</string>
