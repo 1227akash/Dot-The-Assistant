@@ -1,4 +1,4 @@
-[![Dot — Voice and screen assistant for Android. App and website made by Akash. Website screenshot and Android Home mockup.](docs/banner.webp)](https://1227akash.github.io/Dot-The-Assistant/)
+[![Dot — Voice and screen assistant for Android. Founded and built by Akash Tiwari. Website screenshot and Android Home mockup.](docs/banner.webp)](https://1227akash.github.io/Dot-The-Assistant/)
 
 # Dot — The Assistant
 
@@ -6,11 +6,13 @@
 
 Dot helps you use your Android phone by voice. Ask it to open an app, find a chat or draft a message in Hindi, Hinglish or English. During a live session, Dot uses Google’s Gemini Live API to understand what you say and what’s on the screen you share.
 
-**App and website made by [Akash Tiwari](https://github.com/1227akash).** The banner pairs a screenshot of the live website with a mockup of the Android Home screen. The logo comes from the [original app artwork](app/src/main/res/drawable-nodpi/cursor.png).
+**Founded & built by [Akash Tiwari](https://github.com/1227akash).** The banner pairs a screenshot of the live website with a mockup of the Android Home screen. The logo comes from the [original app artwork](app/src/main/res/drawable-nodpi/cursor.png).
 
-## Dot Studio in the 2.5.0 source
+## Dot Studio (`v2.5.1`)
 
-Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Start with a local command such as `timer 10` or `note Buy milk`. You can also configure your voice, personal context, guided routines, image questions, optional message summaries and a Bluetooth media remote. See the [feature guide and limitations](CHANGELOG.md) for setup and privacy details. The latest signed APK may have an earlier version.
+Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Start with a local command such as `timer 10` or `note Buy milk`. You can also configure personal context, guided routines, BYOK text chat (Gemini, OpenAI, Claude, Groq), image questions, optional message summaries and a Bluetooth media remote. See the [feature guide and limitations](CHANGELOG.md) for setup and privacy details.
+
+> **v2.5.1 highlights:** Normal app actions execute directly (no repetitive `"Allow one Dot action?"` popup), direct contact calling when permitted, and a lighter **1.40 MB** APK with `Look & voice` and `On-device AI` removed.
 
 ## What you can say
 
