@@ -8,11 +8,11 @@ Dot helps you use your Android phone by voice. Ask it to open an app, find a cha
 
 **Founded & built by [Akash Tiwari](https://github.com/1227akash).** The banner pairs a screenshot of the live website with a mockup of the Android Home screen. The logo comes from the [original app artwork](app/src/main/res/drawable-nodpi/cursor.png).
 
-## Dot Studio (`v2.5.1`)
+## Dot Studio (`v2.6.0`)
 
-Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Start with a local command such as `timer 10` or `note Buy milk`. You can also configure personal context, guided routines, BYOK text chat (Gemini, OpenAI, Claude, Groq), image questions, optional message summaries and a Bluetooth media remote. See the [feature guide and limitations](CHANGELOG.md) for setup and privacy details.
+Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Simplified into 7 easy-to-understand panels: **Privacy & Security**, **AI & Vision**, **Quick Commands**, **Routines**, **Notes & Memory**, **Usage & Limits**, and **Laptop Remote**. Start with local commands like `call Aman`, `speaker on`, `volume 50%`, `timer 10`, or `note Buy milk`. See the [changelog](CHANGELOG.md) for details.
 
-> **v2.5.1 highlights:** Normal app actions execute directly (no repetitive `"Allow one Dot action?"` popup), direct contact calling when permitted, and a lighter **1.40 MB** APK with `Look & voice` and `On-device AI` removed.
+> **v2.6.0 highlights:** Instant direct calling in Hindi, English & Hinglish (`CALL_PHONE`), during-call speakerphone toggle & smart volume control, simplified Dot Studio (removed `Messages`, notification listener & `Task · Ask`), hardened HTTPS/CA/SHA-256 security, expanded banking/UPI protection, bug fixes, and battery optimizations.
 
 ## What you can say
 
@@ -22,7 +22,8 @@ Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio
 | “Open Maps” or “Go back” | Find an installed app, scroll or navigate with DOT Controls. |
 | “Switch to the front camera” | Open camera controls, take a photo or switch lenses in supported apps. |
 | “Show my latest screenshot” | Find recent media when you grant access. |
-| “Call Aarav” | Look up a contact and open the dialer for confirmation. |
+| “Call Aman” / “Aman ko call karo” | Look up Aman locally on-device and dial directly (when Direct calling is allowed). |
+| “Speaker me karo” / “Volume 50%” | Switch speakerphone during calls or adjust call/media/ring/alarm volume smoothly. |
 
 ## Get started
 
@@ -44,7 +45,7 @@ Dot can read shared content and take actions on your behalf. AI can choose the w
 | Contacts and media | Enables contact lookup and gallery features. Only grant the access you need. |
 | API key | Studio uses separate keys for each provider. Gemini and Live use the same Google key. The saved copy is encrypted with AES-GCM using Android Keystore. Manage keys in Studio → AI & Vision. |
 
-The [app manifest](app/src/main/AndroidManifest.xml) disables app backup and cleartext network traffic. The [updater](app/src/main/java/com/akash/dot/AppUpdater.kt) checks GitHub Releases and compares SHA-256 when a checksum is available. Android handles installation. These safeguards do not guarantee that every action is safe.
+The [app manifest](app/src/main/AndroidManifest.xml) disables backups, removes notification-listener access, enforces HTTPS-only system CAs via [network_security_config.xml](app/src/main/res/xml/network_security_config.xml), and restricts exported components. The [updater](app/src/main/java/com/akash/dot/AppUpdater.kt) allows only official GitHub HTTPS hosts and requires SHA-256 verification before Android opens the installer.
 
 ## Make it yours
 

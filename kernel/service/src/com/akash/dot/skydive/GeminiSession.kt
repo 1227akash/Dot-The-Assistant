@@ -61,23 +61,26 @@ internal class GeminiSession(
         private const val MIC_CHUNK_BYTES = 960 // 30ms of 16kHz 16-bit LE mono PCM for fast hearing
         private const val PREBUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 140 / 1000 // 140ms jitter buffer
         private const val PLAYBACK_BUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 2 // 2.0s ring buffer (prevents underruns)
-        private const val FRAME_INTERVAL_MS = 700L
-        private const val ACTION_FRAME_DELAY_MS = 180L
+        private const val FRAME_INTERVAL_MS = 900L
+        private const val UNCHANGED_FRAME_KEEPALIVE_MS = 12_000L
+        private const val ACTION_FRAME_DELAY_MS = 200L
         private const val NAV_FRAME_DELAY_MS = 480L
         private const val BACK_COOLDOWN_MS = 1200L
-        private const val JPEG_QUALITY = 55
+        private const val JPEG_QUALITY = 52
         private const val SYSTEM_PROMPT = """You are DOT, an ultra-fast, sharp voice assistant living on the user's Android phone.
 You hear Hindi, Hinglish, and English clearly. Understand casual Indian accents and mixed sentences accurately.
 Reply in 1 short, crisp sentence in the user's language. Act immediately using tools, then confirm briefly.
 Important rules:
 - Background audio from Reels, YouTube, videos, or music may play on the phone. Ignore background media audio and respond only to the user's direct voice commands.
+- DIRECT CALLING: When the user says "call Aman", "Aman ko call karo", "Aman ko phone lagao", "अमन को कॉल करो" (any Hindi, English, or Hinglish call request), IMMEDIATELY call call_contact(name="Aman") with just the contact's name (transliterated to English if spoken in Hindi). NEVER ask for confirmation first.
+- SPEAKERPHONE: During a call, when the user says "speaker me karo", "speaker par karo", "speaker on", "put on speaker", or "स्पीकर पर करो", IMMEDIATELY call set_speakerphone(enabled=true). For "speaker off" / "earpiece" / "स्पीकर बंद", call set_speakerphone(enabled=false).
+- VOLUME CONTROL: For "volume up", "awaaz badhao", "volume kam karo", "volume 50%", "mute", "ring volume up", or "call volume down", IMMEDIATELY call set_volume(action, stream, level).
 - ALWAYS use open_app(name) to open any app or system page ("settings", "wifi", "bluetooth", "display", "sound", "battery", "browser", "chrome", "camera", "phone", "contacts", "gallery", "calculator", "calendar", "clock", "messages"). If open_app fails, call list_apps() — NEVER open a random unrelated app like Amazon or Flipkart!
 - SAFETY: NEVER open or toggle Developer options, USB debugging, Wireless debugging, Factory reset, or Accessibility switches.
 - Inside mobile Settings, ALWAYS call get_screen_elements() first or tap_text(exact_label) — never guess coordinates or scroll blindly.
-- To call someone from Contacts by name, ALWAYS use call_contact(name).
 - To take a photo, flip camera, switch to video mode, or start/stop video recording, ALWAYS use camera_action(action).
 - To open, share, delete, favorite, edit, or view info of photos/videos in Gallery, ALWAYS use gallery_action(action, kind) or open_latest_photo(kind). Before deleting a photo/video, confirm quickly with the user unless they explicitly asked to delete it.
-- To play, pause, skip, or change volume of ANY video or music, ALWAYS use media_control(action) instead of tapping the video.
+- To play, pause, skip, or change volume of ANY video or music, ALWAYS use media_control(action) or set_volume(...) instead of tapping the video.
 - To open a specific chat or tap ANY labeled button/item, ALWAYS use tap_text(text) first (or get_screen_elements()).
 - Call press_key("back") ONLY ONCE per request and wait for the fresh screenshot.
 - For scroll: "down" = next reel / lower content; "up"/"pull_down" = previous reel / pull to refresh; "notifications" = shade.
@@ -89,6 +92,9 @@ Important rules:
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { Thread(it, "DOT-Gemini-IO") }
+    private val lookup = Executors.newSingleThreadExecutor { Thread(it, "DOT-Lookup") }
+    private val frameOut = ByteArrayOutputStream(32 * 1024)
+    private var reusableBitmap: Bitmap? = null
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
@@ -353,9 +359,12 @@ Important rules:
                 }
             }
             GeminiToolMapper.Action.ListApps -> {
-                val apps = queryInstalledApps()
-                val names = apps.map { it.label }.distinct().sorted()
-                sendToolResponse(id, name, true, names.take(150).joinToString(", "))
+                lookup.execute {
+                    if (closed) return@execute
+                    val apps = queryInstalledApps()
+                    val names = apps.map { it.label }.distinct().sorted()
+                    sendToolResponse(id, name, true, names.take(150).joinToString(", "))
+                }
             }
             is GeminiToolMapper.Action.OpenApp -> {
                 val route = GeminiToolMapper.systemAppRoute(action.query)
@@ -368,31 +377,42 @@ Important rules:
                     launchSystemRoute(id, name, route)
                     return
                 }
-                val apps = queryInstalledApps()
-                val match = GeminiToolMapper.matchApp(action.query, apps)
-                if (match == null) {
-                    val sample = apps.map { it.label }.distinct().sorted().take(40).joinToString(", ")
-                    sendToolResponse(id, name, false,
-                        "Exact app '${action.query}' not found. Do NOT open another app. Installed apps: $sample")
-                } else {
-                    main.post {
-                        if (closed) return@post
-                        val ok = runCatching {
-                            val launch = owner.packageManager.getLaunchIntentForPackage(match.packageName)
-                                ?: return@runCatching false
-                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            ax.startActivity(launch)
-                            true
-                        }.getOrDefault(false)
-                        if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
-                        sendToolResponse(id, name, ok, if (ok) "Opened ${match.label}" else "Could not open ${match.label}")
+                lookup.execute {
+                    if (closed) return@execute
+                    val apps = queryInstalledApps()
+                    val match = GeminiToolMapper.matchApp(action.query, apps)
+                    if (match == null) {
+                        val sample = apps.map { it.label }.distinct().sorted().take(40).joinToString(", ")
+                        sendToolResponse(id, name, false,
+                            "Exact app '${action.query}' not found. Do NOT open another app. Installed apps: $sample")
+                    } else {
+                        main.post {
+                            if (closed) return@post
+                            val ok = runCatching {
+                                val launch = owner.packageManager.getLaunchIntentForPackage(match.packageName)
+                                    ?: return@runCatching false
+                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ax.startActivity(launch)
+                                true
+                            }.getOrDefault(false)
+                            if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+                            sendToolResponse(id, name, ok, if (ok) "Opened ${match.label}" else "Could not open ${match.label}")
+                        }
                     }
                 }
             }
-            is GeminiToolMapper.Action.CallContact -> handleCallContact(id, name, action.query)
+            is GeminiToolMapper.Action.CallContact -> lookup.execute {
+                if (!closed) handleCallContact(id, name, action.query)
+            }
+            is GeminiToolMapper.Action.SetSpeakerphone -> handleSetSpeakerphone(id, name, action.enabled)
+            is GeminiToolMapper.Action.SetVolume -> handleSetVolume(id, name, action.action, action.stream, action.level)
             is GeminiToolMapper.Action.CameraAction -> handleCameraAction(id, name, action.action)
-            is GeminiToolMapper.Action.OpenLatestMedia -> handleOpenLatestMedia(id, name, action.kind)
-            is GeminiToolMapper.Action.GalleryAction -> handleGalleryAction(id, name, action.action, action.kind)
+            is GeminiToolMapper.Action.OpenLatestMedia -> lookup.execute {
+                if (!closed) handleOpenLatestMedia(id, name, action.kind)
+            }
+            is GeminiToolMapper.Action.GalleryAction -> lookup.execute {
+                if (!closed) handleGalleryAction(id, name, action.action, action.kind)
+            }
             is GeminiToolMapper.Action.MediaControl -> handleMediaControl(id, name, action.action)
             GeminiToolMapper.Action.OpenNotifications -> {
                 main.post {
@@ -844,33 +864,88 @@ Important rules:
         return list
     }
 
+    private fun handleSetSpeakerphone(id: String, name: String, enabled: Boolean) {
+        val routed = DeviceControls.setSpeakerphone(owner, enabled)
+        if (routed) {
+            sendToolResponse(id, name, true, if (enabled) "Speaker turned ON" else "Speaker turned OFF")
+            return
+        }
+        // Fallback for Android 12+ carrier calls where OS restricts 3rd-party audio routing:
+        // tap the visible Speaker button directly on the active call screen.
+        main.post {
+            if (closed) return@post
+            val bounds = owner.screenBounds()
+            if (bounds == null) {
+                sendToolResponse(id, name, false, "Could not switch speakerphone.")
+                return@post
+            }
+            val speakerLabels = listOf(
+                "speaker", "speakerphone", "audio", "hands-free", "handsfree",
+                "audio_button", "speaker_button", "btn_speaker", "audioButton"
+            )
+            val match = SkydiveNodeFinder.findByAny(ax, speakerLabels, bounds)
+            if (match != null) {
+                owner.tapExactScreen(match.centerX, match.centerY, false) { ok ->
+                    if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+                    sendToolResponse(
+                        id, name, ok,
+                        if (ok) "Tapped '${match.label}' on the call screen."
+                        else "Could not tap speaker button on call screen."
+                    )
+                }
+            } else {
+                sendToolResponse(id, name, false, "Speaker button not visible and system blocked audio routing.")
+            }
+        }
+    }
+
+    private fun handleSetVolume(id: String, name: String, action: String, stream: String, level: Int?) {
+        val enumAction = when (action) {
+            "up" -> DeviceControls.VolumeAction.UP
+            "down" -> DeviceControls.VolumeAction.DOWN
+            "mute" -> DeviceControls.VolumeAction.MUTE
+            "unmute" -> DeviceControls.VolumeAction.UNMUTE
+            "toggle_mute" -> DeviceControls.VolumeAction.TOGGLE_MUTE
+            "max" -> DeviceControls.VolumeAction.MAX
+            "set" -> DeviceControls.VolumeAction.SET
+            else -> {
+                sendToolResponse(id, name, false, "Unsupported volume action")
+                return
+            }
+        }
+        val result = runCatching { DeviceControls.adjustVolume(owner, enumAction, stream, level) }
+        sendToolResponse(id, name, result.isSuccess, result.getOrElse { "Could not change volume" })
+    }
+
     private fun handleMediaControl(id: String, name: String, action: String) {
         val mgr = audioManager
         if (mgr == null) {
             sendToolResponse(id, name, false, "Audio manager unavailable")
             return
         }
-        val ok = runCatching {
-            when (action) {
-                "volume_up" -> { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); true }
-                "volume_down" -> { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); true }
-                "mute" -> { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI); true }
-                else -> {
-                    val keyCode = when (action) {
-                        "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
-                        "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
-                        "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
-                        "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-                        else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                    }
-                    // Temporarily release focus so players like YouTube/Reels accept the media key immediately.
-                    if (action == "play" || action == "play_pause") abandonDuckFocus()
-                    val now = SystemClock.uptimeMillis()
-                    mgr.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-                    mgr.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-                    true
-                }
+        if (action in setOf("volume_up", "volume_down", "mute")) {
+            val volAct = when (action) {
+                "volume_up" -> "up"
+                "volume_down" -> "down"
+                else -> "toggle_mute"
             }
+            handleSetVolume(id, name, volAct, "auto", null)
+            return
+        }
+        val ok = runCatching {
+            val keyCode = when (action) {
+                "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            }
+            // Temporarily release focus so players like YouTube/Reels accept the media key immediately.
+            if (action == "play" || action == "play_pause") abandonDuckFocus()
+            val now = SystemClock.uptimeMillis()
+            mgr.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            mgr.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            true
         }.getOrDefault(false)
         if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
         sendToolResponse(id, name, ok, if (ok) "Media action '$action' sent" else "Failed to send media action")
@@ -1138,6 +1213,10 @@ Important rules:
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val buf = ByteArray(MIC_CHUNK_BYTES)
             while (!closed) {
+                if (!micEnabled || !setupReady) {
+                    runCatching { Thread.sleep(40L) }
+                    continue
+                }
                 val read = record.read(buf, 0, buf.size)
                 if (read > 0 && micEnabled && setupReady && !closed) {
                     val b64 = Base64.encodeToString(buf, 0, read, Base64.NO_WRAP)
@@ -1201,19 +1280,25 @@ Important rules:
                     sendingFrame.set(false)
                     return@setOnImageAvailableListener
                 }
-                val bitmap = Bitmap.createBitmap(bitmapWidth, image.height, Bitmap.Config.ARGB_8888)
+                val bitmap = reusableBitmap?.takeIf {
+                    !it.isRecycled && it.width == bitmapWidth && it.height == image.height
+                } ?: Bitmap.createBitmap(bitmapWidth, image.height, Bitmap.Config.ARGB_8888).also {
+                    reusableBitmap?.recycle()
+                    reusableBitmap = it
+                }
+                plane.buffer.rewind()
                 bitmap.copyPixelsFromBuffer(plane.buffer)
                 val cropped = if (bitmap.width != image.width || bitmap.height != image.height) {
-                    Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height).also { bitmap.recycle() }
+                    Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
                 } else bitmap
-                val out = ByteArrayOutputStream()
-                cropped.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                frameOut.reset()
+                cropped.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, frameOut)
                 val frameW = cropped.width
                 val frameH = cropped.height
-                cropped.recycle()
-                val jpeg = out.toByteArray()
+                if (cropped !== bitmap) cropped.recycle()
+                val jpeg = frameOut.toByteArray()
                 val hash = quickHash(jpeg)
-                if (!forced && hash == lastFrameHash && now - lastFrameSentAt < 4000L) {
+                if (!forced && hash == lastFrameHash && now - lastFrameSentAt < UNCHANGED_FRAME_KEEPALIVE_MS) {
                     sendingFrame.set(false)
                     return@setOnImageAvailableListener
                 }
@@ -1319,28 +1404,38 @@ Important rules:
         runCatching { audioRecord?.release() }
         audioRecord = null
         micThread = null
+        val pThread = playbackThread
+        val trackToRelease: AudioTrack?
         synchronized(audioLock) {
             audioEpoch++
             pcmQueue.clear()
             queuedBytes.set(0)
-            audioLock.notifyAll()
-            runCatching { audioTrack?.pause() }
-            runCatching { audioTrack?.flush() }
-            runCatching { audioTrack?.release() }
+            trackToRelease = audioTrack
             audioTrack = null
+            audioLock.notifyAll()
+            runCatching { trackToRelease?.pause() }
+            runCatching { trackToRelease?.flush() }
         }
+        if (pThread != null && pThread !== Thread.currentThread()) {
+            runCatching { pThread.join(250L) }
+        }
+        runCatching { trackToRelease?.release() }
         playbackThread = null
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.close() }
         imageReader = null
+        runCatching { reusableBitmap?.recycle() }
+        reusableBitmap = null
         runCatching { projection?.unregisterCallback(projectionCallback) }
         runCatching { projection?.stop() }
         projection = null
         runCatching { captureThread?.quitSafely() }
         captureThread = null
         captureHandler = null
+        lookup.shutdownNow()
         io.shutdownNow()
+        client.connectionPool.evictAll()
         client.dispatcher.executorService.shutdown()
     }
 }

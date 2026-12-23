@@ -54,6 +54,11 @@ internal class AppGate(private val host: Activity) {
 
 internal fun protectedApp(pkg: String, extra: String): Boolean {
     if (pkg.isBlank()) return false
-    return listOf("bank","paytm","phonepe","wallet","gpay","tez","paypal","password","authenticator","bitwarden","keepass","cred.club","bhim","yono","pay.google").any { pkg.contains(it,true) } ||
-        extra.split(',').any { pkg.equals(it.trim(),true) }
+    return listOf(
+        "bank", "paytm", "phonepe", "wallet", "gpay", "tez", "paypal", "npci",
+        "hdfc", "icici", "sbi", "axis", "kotak", "pnb", "canara", "mobikwik", "freecharge",
+        "password", "authenticator", "authy", "bitwarden", "keepass", "1password", "lastpass", "dashlane",
+        "cred.club", "bhim", "yono", "pay.google", "keychain"
+    ).any { pkg.contains(it, true) } ||
+        extra.split(',').any { it.isNotBlank() && pkg.equals(it.trim(), true) }
 }

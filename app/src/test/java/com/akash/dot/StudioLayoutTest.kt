@@ -40,10 +40,10 @@ class StudioLayoutTest {
             val panel = (root.getChildAt(0) as ScrollView).getChildAt(0) as LinearLayout
             return (0 until panel.childCount).map { panel.getChildAt(it) }
         }
-        fun click(name: String) = children().filterIsInstance<Button>().single { it.text == name }.performClick()
-        click("Offline & Hey Dot")
+        fun click(name: String) = children().filterIsInstance<Button>().single { it.text.toString().startsWith(name) }.performClick()
+        click("Quick Commands")
         children().filterIsInstance<EditText>().first().setText("24 × 8")
-        click("Run on phone")
+        click("Run command")
         assertTrue(children().filterIsInstance<TextView>().any { it.text.toString() == "192" })
         controller.pause().stop().destroy()
     }
@@ -55,12 +55,17 @@ class StudioLayoutTest {
         val root = activity.findViewById<ViewGroup>(android.R.id.content)
         fun panel() = (root.getChildAt(0) as ScrollView).getChildAt(0) as LinearLayout
         fun buttons() = panel().run { (0 until childCount).map { getChildAt(it) }.filterIsInstance<Button>() }
-        val titles = buttons().map { it.text }
-        assertTrue(titles.size == 8)
+        val titles = buttons().map { it.text.toString() }
+        assertEquals(7, titles.size)
+        assertFalse(titles.any { it.contains("Messages", true) })
         titles.forEach { title ->
-            buttons().first { it.text == title }.performClick()
+            buttons().first { it.text.toString() == title }.performClick()
             val container = panel()
-            assertTrue("$title did not open",buttons().first().text == "‹  Dot Studio")
+            assertTrue("$title did not open",buttons().first().text.toString() == "‹  Dot Studio")
+            if (title.startsWith("AI & Vision")) {
+                assertFalse("Task/Ask must be removed from AI & Vision",
+                    buttons().any { it.text.toString().startsWith("Task ·") })
+            }
             container.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
             container.layout(0,0,width,container.measuredHeight)
             var end = 0

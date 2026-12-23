@@ -97,7 +97,11 @@ internal object Models {
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return "Provider error "+response.code+". Check model, key and quota."
-                return answer(provider,JSONObject(response.body!!.string()))
+                val body = response.body ?: return "Empty response from provider."
+                if (body.contentLength() > 2_097_152L) return "Response too large."
+                val text = body.string()
+                if (text.length > 2_097_152) return "Response too large."
+                return answer(provider, JSONObject(text))
             }
         } finally { meter.finish() }
     }

@@ -78,7 +78,7 @@ addEventListener('resize',resize);resize();resume();
 const examples=[
   [$('q').textContent,$('#answer').textContent,'Riya · WhatsApp','Main 10 minute mein aa raha hoon.'],
   ['Open the camera and switch to selfie mode.','Dot opens your camera via native intents, matches the flip lens button and takes photos on request.','Camera','Front camera selected'],
-  ['Call Aarav.','Dot looks up Aarav in Contacts and places the call directly (or opens the dialer if direct calling is off).','Phone','Calling Aarav…'],
+  ['Aman ko call karo.','Dot looks up Aman locally on your phone and places the call directly in English, Hindi or Hinglish—then toggles speakerphone on request.','Phone','Calling Aman…'],
   ['24 × 8 calculate karo.','Dot Studio runs calculations, timers, torch, volume and notes completely offline—no API key needed.','Dot Studio · Offline','192'],
   ['Next track on my laptop.','Dot Connect turns your phone into a Bluetooth HID media remote for your paired computer—no desktop app required.','Dot Connect · Bluetooth','Next track sent']
 ];

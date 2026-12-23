@@ -12,9 +12,9 @@
     <string name="voice_output_desc">Speak replies out loud. Turn off for quiet mode.</string>
     <string name="captions_title">Captions</string>
     <string name="captions_desc">Show DOT\'s text replies on screen when voice is off.</string>
-    <string name="calling_title">Contacts &amp; calling</string>
-    <string name="calling_desc_off">Allow contact lookup. You confirm calls in the dialer.</string>
-    <string name="calling_desc_on">Contact lookup enabled. You confirm calls in the dialer.</string>
+    <string name="calling_title">Direct calling</string>
+    <string name="calling_desc_off">Tap to allow finding contacts and placing calls immediately.</string>
+    <string name="calling_desc_on">Ready — say \"Call Aman\" or \"Aman ko call karo\" to dial directly.</string>
     <string name="gallery_title">Photos &amp; gallery</string>
     <string name="gallery_desc_off">Tap to allow opening latest photos, screenshots &amp; videos.</string>
     <string name="gallery_desc_on">Enabled — ask DOT to open, share, or manage photos &amp; videos.</string>

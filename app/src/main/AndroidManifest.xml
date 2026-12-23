@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
+    <uses-permission android:name="android.permission.CALL_PHONE"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -30,10 +31,8 @@
     </queries>
     <application android:label="@string/app_name" android:theme="@style/App"
         android:icon="@mipmap/ic_launcher_blue" android:roundIcon="@mipmap/ic_launcher_blue"
-        android:allowBackup="false" android:dataExtractionRules="@xml/backup" android:usesCleartextTraffic="false">
-        <service android:name=".Inbox" android:exported="false" android:label="Dot message summaries" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
-        </service>
+        android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/backup"
+        android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config">
         <service android:name=".WakeService" android:foregroundServiceType="microphone" android:exported="false"/>
         <activity android:name=".StudioActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"

@@ -11,6 +11,8 @@ class StudioTest {
     }
     @Test fun protectedNames() {
         assertTrue(protectedApp("com.bank.test",""))
+        assertTrue(protectedApp("in.org.npci.upiapp",""))
+        assertTrue(protectedApp("com.authy.authenticator",""))
         assertTrue(protectedApp("com.demo","com.other, com.demo"))
         assertFalse(protectedApp("com.demo.app","com.demo"))
     }
@@ -29,11 +31,30 @@ class StudioTest {
         assertNull(LocalCommands.wake("Hey Dotty","hey dot"))
         assertNull(LocalCommands.wake("hey",""))
     }
-    @Test fun messageFilter() {
-        assertEquals("[Private message]",Filter.mask("Your OTP is 993344"))
-        assertEquals("Hello",Filter.mask("Hello"))
-        assertTrue(Filter.priority("Akash","sam, akash"))
-        assertFalse(Filter.priority("Ak","Akash"))
+    @Test fun callSpeakerAndVolumeParsing() {
+        assertEquals("aman", LocalCommands.extractCallTarget("call aman"))
+        assertEquals("Aman", LocalCommands.extractCallTarget("Aman ko call karo"))
+        assertEquals("अमन", LocalCommands.extractCallTarget("अमन को कॉल करो"))
+        assertEquals("Rahul", LocalCommands.extractCallTarget("phone lagao Rahul ko"))
+        assertNull(LocalCommands.extractCallTarget("volume up"))
+
+        assertEquals(true, LocalCommands.speakerCommand("speaker me karo"))
+        assertEquals(true, LocalCommands.speakerCommand("put on speaker"))
+        assertEquals(true, LocalCommands.speakerCommand("स्पीकर पर करो"))
+        assertEquals(false, LocalCommands.speakerCommand("speaker off"))
+        assertEquals(false, LocalCommands.speakerCommand("earpiece"))
+        assertNull(LocalCommands.speakerCommand("hello dot"))
+
+        assertEquals(com.akash.dot.skydive.DeviceControls.VolumeAction.UP, LocalCommands.volumeCommand("volume up")?.action)
+        assertEquals(com.akash.dot.skydive.DeviceControls.VolumeAction.UP, LocalCommands.volumeCommand("awaaz badhao")?.action)
+        assertEquals(com.akash.dot.skydive.DeviceControls.VolumeAction.DOWN, LocalCommands.volumeCommand("volume kam karo")?.action)
+        val set50 = LocalCommands.volumeCommand("volume 50%")
+        assertEquals(com.akash.dot.skydive.DeviceControls.VolumeAction.SET, set50?.action)
+        assertEquals(50, set50?.level)
+        assertEquals("ring", LocalCommands.volumeCommand("ring volume up")?.stream)
+        assertEquals("call", LocalCommands.volumeCommand("call volume down")?.stream)
+        assertEquals(com.akash.dot.skydive.DeviceControls.VolumeAction.MUTE, LocalCommands.volumeCommand("mute")?.action)
+        assertEquals(com.akash.dot.skydive.DeviceControls.VolumeAction.UNMUTE, LocalCommands.volumeCommand("unmute")?.action)
     }
     @Test fun providerRouting() {
         val hosts = listOf("generativelanguage.googleapis.com","api.openai.com","api.anthropic.com","api.groq.com")

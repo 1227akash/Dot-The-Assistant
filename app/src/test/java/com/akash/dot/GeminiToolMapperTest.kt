@@ -137,7 +137,36 @@ class GeminiToolMapperTest {
         assertEquals("+919811111111", GeminiToolMapper.matchContact("mummy", contacts)?.phone)
         assertEquals("+919876543210", GeminiToolMapper.matchContact("rahul", contacts)?.phone)
         assertEquals("+919822222222", GeminiToolMapper.matchContact("office", contacts)?.phone)
+        assertEquals("+919876543210", GeminiToolMapper.matchContact("rahul ko call karo", contacts)?.phone)
+        assertEquals("+919876543210", GeminiToolMapper.matchContact("rahul bhai", contacts)?.phone)
         assertNull(GeminiToolMapper.matchContact("unknownperson", contacts))
+    }
+
+    @Test
+    fun mapsSpeakerphoneAndSetVolumeTools() {
+        assertEquals(
+            GeminiToolMapper.Action.SetSpeakerphone(true),
+            GeminiToolMapper.map("set_speakerphone", JSONObject().put("enabled", true), 0L, 0, 0)
+        )
+        assertEquals(
+            GeminiToolMapper.Action.SetSpeakerphone(false),
+            GeminiToolMapper.map("set_speakerphone", JSONObject().put("enabled", false), 0L, 0, 0)
+        )
+        assertTrue(
+            GeminiToolMapper.map("set_speakerphone", JSONObject(), 0L, 0, 0) is GeminiToolMapper.Action.Invalid
+        )
+        val vol = GeminiToolMapper.map(
+            "set_volume",
+            JSONObject().put("action", "set").put("stream", "call").put("level", 80),
+            0L, 0, 0
+        ) as GeminiToolMapper.Action.SetVolume
+        assertEquals("set", vol.action)
+        assertEquals("call", vol.stream)
+        assertEquals(80, vol.level)
+        assertTrue(
+            GeminiToolMapper.map("set_volume", JSONObject().put("action", "set"), 0L, 0, 0)
+                is GeminiToolMapper.Action.Invalid
+        )
     }
 
     @Test

@@ -16,6 +16,8 @@ internal object GeminiToolMapper {
         object ListApps : Action()
         data class OpenApp(val query: String) : Action()
         data class CallContact(val query: String) : Action()
+        data class SetSpeakerphone(val enabled: Boolean) : Action()
+        data class SetVolume(val action: String, val stream: String, val level: Int?) : Action()
         data class CameraAction(val action: String) : Action()
         data class OpenLatestMedia(val kind: String) : Action()
         data class GalleryAction(val action: String, val kind: String) : Action()
@@ -111,10 +113,16 @@ internal object GeminiToolMapper {
         return null
     }
 
-    /** Smart fuzzy lookup for finding a contact by spoken name. */
+    /** Smart fuzzy lookup for finding a contact by spoken name (English, Hindi, or Hinglish). */
     fun matchContact(query: String, contacts: List<ContactEntry>): ContactEntry? {
-        val q = query.trim().lowercase()
-        if (q.isEmpty() || contacts.isEmpty()) return null
+        val raw = query.trim().lowercase()
+        if (raw.isEmpty() || contacts.isEmpty()) return null
+        val cleaned = raw
+            .replace(Regex("""\b(please|pls|plz|ko|ka|ki|call|phone|ring|dial|karo|kardo|karna|lagao|laga\s*do|milao)\b"""), " ")
+            .replace(Regex("""(कॉल|फोन|को|करो|करदो|लगाओ|मिलाओ|प्लीज)"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val q = cleaned.ifEmpty { raw }
         val qCompact = compact(q)
 
         // 1. Exact full name
@@ -123,7 +131,7 @@ internal object GeminiToolMapper {
         if (qCompact.isNotEmpty()) {
             contacts.firstOrNull { compact(it.name) == qCompact }?.let { return it }
         }
-        // 3. Exact first/last word match (e.g. "rahul" -> "Rahul Sharma")
+        // 3. Exact first/last word match (e.g. "aman" -> "Aman Verma")
         contacts.firstOrNull { entry ->
             entry.name.lowercase().split(Regex("\\s+")).any { it == q }
         }?.let { return it }
@@ -135,6 +143,13 @@ internal object GeminiToolMapper {
         if (qCompact.length >= 3) {
             contacts.filter { compact(it.name).contains(qCompact) }
                 .minByOrNull { it.name.length }?.let { return it }
+        }
+        // 6. Fallback: match by first meaningful token (e.g. "aman bhai" -> "Aman")
+        val firstWord = q.split(Regex("\\s+")).firstOrNull { it.length >= 2 }
+        if (firstWord != null && firstWord != q) {
+            contacts.firstOrNull { entry ->
+                entry.name.lowercase().split(Regex("\\s+")).any { it == firstWord }
+            }?.let { return it }
         }
         return null
     }
@@ -151,6 +166,23 @@ internal object GeminiToolMapper {
                 val contactName = args.optString("name", "").trim()
                 return if (contactName.isEmpty()) Action.Invalid("Contact name is required")
                 else Action.CallContact(contactName)
+            }
+            "set_speakerphone" -> {
+                return if (!args.has("enabled")) Action.Invalid("enabled (true/false) is required")
+                else Action.SetSpeakerphone(args.optBoolean("enabled", true))
+            }
+            "set_volume" -> {
+                val act = args.optString("action", "").trim().lowercase()
+                val stream = args.optString("stream", "auto").trim().lowercase().ifBlank { "auto" }
+                val validAct = setOf("up", "down", "mute", "unmute", "toggle_mute", "max", "set")
+                val validStream = setOf("auto", "media", "call", "ring", "alarm", "notification")
+                val level = if (args.has("level")) args.optInt("level", 50).coerceIn(0, 100) else null
+                return when {
+                    act !in validAct -> Action.Invalid("Invalid volume action: $act")
+                    stream !in validStream -> Action.Invalid("Invalid volume stream: $stream")
+                    act == "set" && level == null -> Action.Invalid("level (0..100) is required for set")
+                    else -> Action.SetVolume(act, stream, level)
+                }
             }
             "camera_action" -> {
                 val act = args.optString("action", "").trim().lowercase()
@@ -306,11 +338,27 @@ internal object GeminiToolMapper {
         .put(fn("list_apps", "List installed launchable app names if open_app could not find an app.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject())))
-        .put(fn("call_contact", "Find a contact by name in the phone's Contacts list and place a phone call to them.", JSONObject()
+        .put(fn("call_contact", "IMMEDIATELY find a contact by name in the phone's Contacts list and place a direct phone call. Works for English, Hindi, and Hinglish (e.g. 'call Aman', 'Aman ko call karo', 'अमन को कॉल करो' -> name='Aman'). Never ask for confirmation first.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
-                .put("name", JSONObject().put("type", "STRING").put("description", "Contact display name spoken by the user, e.g. Mummy, Rahul, Bhai")))
+                .put("name", JSONObject().put("type", "STRING").put("description", "Exact contact name spoken by the user in English letters if possible, e.g. Aman, Mummy, Rahul")))
             .put("required", JSONArray().put("name"))))
+        .put(fn("set_speakerphone", "Turn speakerphone ON or OFF during a phone call (e.g. 'speaker me karo', 'put on speaker', 'स्पीकर पर करो' -> enabled=true; 'speaker off', 'earpiece' -> enabled=false).", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("enabled", JSONObject().put("type", "BOOLEAN").put("description", "true for speaker ON, false for earpiece/OFF")))
+            .put("required", JSONArray().put("enabled"))))
+        .put(fn("set_volume", "Control device volume (up, down, mute, unmute, max, or set exact percentage 0-100). Automatically picks call volume during a call and media volume otherwise.", JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject()
+                .put("action", JSONObject().put("type", "STRING")
+                    .put("enum", JSONArray().put("up").put("down").put("mute").put("unmute").put("toggle_mute").put("max").put("set"))
+                    .put("description", "Volume action"))
+                .put("stream", JSONObject().put("type", "STRING")
+                    .put("enum", JSONArray().put("auto").put("media").put("call").put("ring").put("alarm").put("notification"))
+                    .put("description", "Optional stream (default auto)"))
+                .put("level", numProp("Target volume percentage 0..100 when action is set")))
+            .put("required", JSONArray().put("action"))))
         .put(fn("camera_action", "Control the Camera app accurately: open camera, click photo shutter, flip front/rear camera, switch photo/video mode, or start/stop video recording. ALWAYS use this instead of tapping camera buttons manually.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()

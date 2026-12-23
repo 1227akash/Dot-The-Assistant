@@ -412,7 +412,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasCallingPermissions(): Boolean =
-        checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
 
     private fun hasGalleryPermissions(): Boolean =
         checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
@@ -427,7 +428,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestCallingPermissions() {
         requestPermissions(
-            arrayOf(Manifest.permission.READ_CONTACTS),
+            arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE),
             CALLING
         )
     }

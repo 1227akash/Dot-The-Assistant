@@ -50,7 +50,18 @@ internal object AppUpdater {
     private const val KEY_SKIPPED = "skipped_tag"
     private const val KEY_REMIND_AFTER = "remind_after_ms"
     private const val REMIND_DELAY_MS = 24L * 60L * 60L * 1000L // 24 hours
-    private const val AUTO_CHECK_INTERVAL_MS = 10L * 60L * 1000L // 10 minutes
+    private const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours (battery friendly)
+    private val ALLOWED_HOSTS = setOf(
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
+
+    private fun isTrustedHttpsUrl(raw: String): Boolean = runCatching {
+        val u = java.net.URI(raw)
+        u.scheme.equals("https", true) && u.host?.lowercase() in ALLOWED_HOSTS
+    }.getOrDefault(false)
 
     data class ReleaseInfo(
         val tag: String,
@@ -144,10 +155,10 @@ internal object AppUpdater {
                 val asset = assets.optJSONObject(i) ?: continue
                 val name = asset.optString("name").lowercase()
                 val url = asset.optString("browser_download_url")
-                if (name.endsWith(".apk") && apkUrl == null && url.startsWith("https://")) {
+                if (name.endsWith(".apk") && apkUrl == null && isTrustedHttpsUrl(url)) {
                     apkUrl = url
                     apkSize = asset.optLong("size", 0L)
-                } else if (name.endsWith(".sha256") && shaUrl == null && url.startsWith("https://")) {
+                } else if (name.endsWith(".sha256") && shaUrl == null && isTrustedHttpsUrl(url)) {
                     shaUrl = url
                 }
             }
@@ -435,6 +446,8 @@ internal object AppUpdater {
         pool.execute {
             val resultFile = runCatching {
                 val expectedSha = info.sha256Url?.let { fetchSha256(it) }
+                check(!expectedSha.isNullOrBlank()) { "Missing release checksum" }
+                check(isTrustedHttpsUrl(info.apkUrl)) { "Untrusted download host" }
                 val updateDir = File(activity.cacheDir, "updates").apply { mkdirs() }
                 val outFile = File(updateDir, "DOT-update.apk")
                 if (outFile.exists()) outFile.delete()
@@ -443,6 +456,7 @@ internal object AppUpdater {
                 val digest = MessageDigest.getInstance("SHA-256")
                 client.newCall(req).execute().use { resp ->
                     check(resp.isSuccessful) { "HTTP ${resp.code}" }
+                    check(isTrustedHttpsUrl(resp.request.url.toString())) { "Untrusted redirect host" }
                     val body = resp.body ?: error("Empty body")
                     val total = if (body.contentLength() > 0) body.contentLength() else info.apkSizeBytes
                     var downloaded = 0L
@@ -468,13 +482,12 @@ internal object AppUpdater {
                         }
                     }
                 }
-                if (!expectedSha.isNullOrBlank()) {
-                    val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                    check(actual.equals(expectedSha, ignoreCase = true)) { "Checksum mismatch" }
-                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                check(actual.equals(expectedSha, ignoreCase = true)) { "Checksum mismatch" }
                 check(outFile.length() > 100_000L) { "Downloaded APK looks incomplete" }
                 outFile
             }.onFailure {
+                runCatching { File(activity.cacheDir, "updates/DOT-update.apk").delete() }
                 Log.w("DOT", "Update download failed: ${it.message}")
             }.getOrNull()
 

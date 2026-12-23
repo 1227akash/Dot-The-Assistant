@@ -297,6 +297,8 @@ internal class SetupView(
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         imeOptions = EditorInfo.IME_ACTION_DONE
+        isSaveEnabled = false
+        importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         setPadding(context.dp(18), context.dp(14), context.dp(18), context.dp(14))
         background = GradientDrawable().apply {
             cornerRadius = context.dp(16).toFloat()
@@ -721,10 +723,10 @@ internal class SettingsView(
                 addView(preview, LayoutParams(context.dp(48), context.dp(48)).apply { marginEnd = context.dp(14) })
                 val labels = LinearLayout(context).apply {
                     orientation = VERTICAL
-                    addView(context.label(context.getString(R.string.logo_color_title), size = 17, color = ink, weight = 600).apply {
+                    addView(context.label(context.getString(R.string.logo_color_title), size = 17, color = fgInk, weight = 600).apply {
                         gravity = Gravity.START
                     }, MATCH_PARENT, WRAP_CONTENT)
-                    addView(context.label(context.getString(R.string.logo_color_desc), size = 13, color = muted).apply {
+                    addView(context.label(context.getString(R.string.logo_color_desc), size = 13, color = fgMuted).apply {
                         gravity = Gravity.START
                     }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
                 }

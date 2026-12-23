@@ -34,13 +34,20 @@ class SkydiveWindows : AccessibilityService() {
         return super.onUnbind(intent)
     }
     override fun onInterrupt() { SkydiveForeground.active?.end() }
+    private var lastObserveAt = 0L
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val active = SkydiveForeground.active ?: return
         if (event.isPassword || com.akash.dot.protectedApp(event.packageName?.toString().orEmpty(),studio.getString("protected","").orEmpty())) {
             active.end("Protected screen · session ended")
             return
         }
+        val urgent = event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!urgent && now - lastObserveAt < 100L) return
+        lastObserveAt = now
         active.observe()
     }
 
