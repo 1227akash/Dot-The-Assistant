@@ -8,6 +8,12 @@ Dot helps you use your Android phone by voice. Ask it to open an app, find a cha
 
 **Founded & built by [Akash Tiwari](https://github.com/1227akash).** The banner pairs a screenshot of the live website with a mockup of the Android Home screen. The logo comes from the [original app artwork](app/src/main/res/drawable-nodpi/cursor.png).
 
+## Watch Dot in action
+
+[▶ Watch the 18-second animated demo](https://1227akash.github.io/Dot-The-Assistant/#film) · [Download MP4](https://raw.githubusercontent.com/1227akash/Dot-The-Assistant/main/docs/dot-promo.mp4)
+
+See voice calling, call volume, App Lock and Private Mode. The film has English narration, Hindi on-screen text and optional English captions on the website.
+
 ## Dot Studio (`v2.6.0`)
 
 Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Simplified into 7 easy-to-understand panels: **Privacy & Security**, **AI & Vision**, **Quick Commands**, **Routines**, **Notes & Memory**, **Usage & Limits**, and **Laptop Remote**. Start with local commands like `call Aman`, `speaker on`, `volume 50%`, `timer 10`, or `note Buy milk`. See the [changelog](CHANGELOG.md) for details.
