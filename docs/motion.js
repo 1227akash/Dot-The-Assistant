@@ -77,8 +77,10 @@ addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(scr
 addEventListener('resize',resize);resize();resume();
 const examples=[
   [$('q').textContent,$('#answer').textContent,'Riya · WhatsApp','Main 10 minute mein aa raha hoon.'],
-  ['Open the camera and switch to selfie mode.','Dot can open your camera and switch to the front lens. You can ask it to take a photo when you’re ready.','Camera','Front camera selected'],
-  ['Call Aarav.','Dot looks up Aarav in your contacts. If direct calls are off, you can check the number in the dialer.','Dialer','Aarav · Ready to call']
+  ['Open the camera and switch to selfie mode.','Dot opens your camera via native intents, matches the flip lens button and takes photos on request.','Camera','Front camera selected'],
+  ['Call Aarav.','Dot looks up Aarav in Contacts and places the call directly (or opens the dialer if direct calling is off).','Phone','Calling Aarav…'],
+  ['24 × 8 calculate karo.','Dot Studio runs calculations, timers, torch, volume and notes completely offline—no API key needed.','Dot Studio · Offline','192'],
+  ['Next track on my laptop.','Dot Connect turns your phone into a Bluetooth HID media remote for your paired computer—no desktop app required.','Dot Connect · Bluetooth','Next track sent']
 ];
 let selected=0,timer;
 const buttons=[...document.querySelectorAll('.options button')];
