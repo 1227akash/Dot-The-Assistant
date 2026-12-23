@@ -10,8 +10,6 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import com.google.mlkit.genai.common.FeatureStatus
-import com.google.mlkit.genai.prompt.Generation
 import androidx.activity.OnBackPressedCallback
 import com.akash.dot.skydive.SkydiveForeground
 
@@ -116,11 +114,9 @@ class StudioActivity : ComponentActivity() {
         when (page) {
             "" -> {
                 label("Made by Akash  /  " + packageManager.getPackageInfo(packageName, 0).versionName)
-                listOf("Look & voice", "Dot Connect", "On-device AI", "Privacy & control", "Daily usage", "AI & Vision", "Messages", "Routines", "Offline & Hey Dot", "Memory & notes").forEach { name -> button(name) { show(name) } }
+                listOf("Dot Connect", "Privacy & control", "Daily usage", "AI & Vision", "Messages", "Routines", "Offline & Hey Dot", "Memory & notes").forEach { name -> button(name) { show(name) } }
             }
-            "Look & voice" -> appearance()
             "Dot Connect" -> connect()
-            "On-device AI" -> nano()
             "Privacy & control" -> privacy()
             "Daily usage" -> usage()
             "AI & Vision" -> vision()
@@ -487,41 +483,6 @@ class StudioActivity : ComponentActivity() {
         button("Clear activity") { studio.edit().remove("history").apply(); show(section) }
     }
 
-    private fun nano() {
-        label("Gemini Nano · compatible phones only. Initial model download needs internet. Local questions never fall back to cloud chat.")
-        val text = field("Ask a question or paste text to translate")
-        val result = label("")
-        var busy = false
-        fun local(install: Boolean) {
-            if (busy) return
-            if (install && studio.getBoolean("private",false)) return toast("Private mode is on")
-            val prompt = text.text.toString()
-            if(!install && prompt.isBlank()) return toast("Enter a question")
-            busy = true
-            result.text = "Checking device…"
-            lifecycleScope.launch {
-                try {
-                    val client = Generation.getClient()
-                    try {
-                        result.text = when(client.checkStatus()) {
-                            FeatureStatus.DOWNLOADABLE -> if (install) {
-                                client.download().collect { result.text = "Installing local model…" }
-                                if(client.checkStatus()==FeatureStatus.AVAILABLE) "Ready" else "Check download and retry"
-                            } else "Tap Download first"
-                            FeatureStatus.DOWNLOADING -> "Download in progress"
-                            FeatureStatus.AVAILABLE -> if (install) "Ready" else client.generateContent(instructions()+"\n"+prompt).candidates.firstOrNull()?.text ?: "No response"
-                            else -> "Gemini Nano unavailable on this phone"
-                        }
-                    } finally { client.close() }
-                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-                catch (_: Exception) { result.text = "Device AI unavailable. Check system AI services." }
-                finally { busy = false }
-            }
-        }
-        button("Check or download Gemini Nano") { local(true) }
-        button("Ask locally") { local(false) }
-    }
-
     private var remote: DotConnect? = null
     private fun connect() {
         label("Use your paired laptop’s media controls. Keep this page open. Requires Android Bluetooth HID and a compatible computer.")
@@ -545,27 +506,6 @@ class StudioActivity : ComponentActivity() {
         }
         MediaKeys.names.forEachIndexed { i, title -> button(title) { remote?.press(i) ?: toast("Select a computer") } }
         button("Disconnect") { remote?.close() }
-    }
-
-    private fun appearance() {
-        val orb = DotOrb(this)
-        add(orb).layoutParams.height = dp(144)
-        button("Preview expression") { orb.next() }
-        choose("Live voice", listOf("Puck", "Kore", "Aoede", "Charon"), studio.getString("voice","Puck")!!) {
-            studio.edit().putString("voice", it).apply()
-        }
-        choose("Personality", listOf("Concise","Tutor","Companion","Translator"), studio.getString("mode","Concise")!!) {
-            studio.edit().putString("mode", it).apply()
-        }
-        fun slider(key: String, name: String, values: List<String>, default: Float) {
-            choose(name, values, studio.getFloat(key,default).toString()) { studio.edit().putFloat(key,it.toFloat()).apply() }
-        }
-        slider("speed","Speech speed",listOf("0.8","1.0","1.2"),1f)
-        slider("size","Live cursor size",listOf("0.8","1.0","1.3"),1f)
-        slider("park","Starting position from left",listOf("0.18","0.38","0.7"),.38f)
-        toggle("tint","Tint cursor with your launcher colour")
-        toggle("black","AMOLED black in Studio")
-        label("Reopen Studio or start a new live session to apply.")
     }
 }
 

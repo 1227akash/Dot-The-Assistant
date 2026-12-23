@@ -56,7 +56,7 @@ class StudioLayoutTest {
         fun panel() = (root.getChildAt(0) as ScrollView).getChildAt(0) as LinearLayout
         fun buttons() = panel().run { (0 until childCount).map { getChildAt(it) }.filterIsInstance<Button>() }
         val titles = buttons().map { it.text }
-        assertTrue(titles.size == 10)
+        assertTrue(titles.size == 8)
         titles.forEach { title ->
             buttons().first { it.text == title }.performClick()
             val container = panel()

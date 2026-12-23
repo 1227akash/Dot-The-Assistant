@@ -10,8 +10,8 @@ android {
         applicationId = "com.akash.dot"
         minSdk = 33
         targetSdk = 37
-        versionCode = 14
-        versionName = "2.5.0"
+        versionCode = 15
+        versionName = "2.5.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -46,7 +46,6 @@ android {
 }
 
 dependencies {
-    implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.activity:activity:1.13.0")
     implementation("androidx.core:core:1.16.0")
