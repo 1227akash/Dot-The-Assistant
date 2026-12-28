@@ -44,27 +44,7 @@ internal object LocalCommands {
     private val timerPattern = Regex("""timer (\d{1,4})(?: minutes?)?""")
     fun minutes(text: String) = timerPattern.matchEntire(text)?.groupValues?.get(1)?.toInt()?.takeIf { it in 1..1440 }
 
-    private val patterns = listOf(
-            Regex("""(?i)^(?:call|phone)\s+(?:karo|kardo|kar\s*do|lagao|laga\s*do|milao)\s+(.+?)(?:\s+ko)?$"""),
-            Regex("""(?i)^(.+?)\s+ko\s+(?:call|phone)\s*(?:karo|kardo|kar\s*do|lagao|laga\s*do|milao)?$"""),
-            Regex("""(?i)^(?:call|dial|phone|ring)\s+(?:to\s+)?(.+?)(?:\s+(?:please|pls|now))?$"""),
-            Regex("""^(.+?)\s+को\s+(?:कॉल|फोन)\s*(?:करो|करदो|लगाओ|मिलाओ)?$"""),
-            Regex("""^(?:कॉल|फोन)\s*(?:करो|लगाओ)?\s+(.+?)(?:\s+को)?$""")
-        )
-
-    /** Extracts a contact name from English, Hindi, or Hinglish calling commands. */
-    fun extractCallTarget(raw: String): String? {
-        val s = raw.trim()
-        if (s.isEmpty()) return null
-        for (p in patterns) {
-            val m = p.matchEntire(s) ?: continue
-            val candidate = m.groupValues[1].trim()
-            if (candidate.isNotEmpty() && !candidate.equals("volume", true) && !candidate.equals("speaker", true)) {
-                return candidate
-            }
-        }
-        return null
-    }
+    fun extractCallTarget(raw: String) = VoiceCommand.callTarget(raw)
 
     private val whitespace = Regex("""\s+""")
     private val percentages = Regex("""-?\d+(?:\.\d+)?""")
@@ -131,6 +111,15 @@ internal data class StepResult(val message: String, val outcome: Outcome = Outco
 internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false): StepResult {
     fun fail(message: String) = StepResult(message,Outcome.FAILED)
     val text = raw.trim().lowercase()
+    VoiceCommand.message(raw)?.let { message ->
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS),31)
+            return fail("Allow Contacts and repeat the command")
+        }
+        val contact = withContext(Dispatchers.IO) { lookupNumber(message.recipient) }
+            ?: return fail("No unique number. Say the full contact name.")
+        return SendCommand.start(this,message,contact,batch)
+    }
     val answer = if (Recall.topic(text) != null) withContext(Dispatchers.IO) { localAnswer(raw) } else localAnswer(raw)
     answer?.let { return StepResult(it) }
     if (text.startsWith("note ")) {
@@ -174,7 +163,8 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
         val match = withContext(Dispatchers.IO) { lookupNumber(target) }
             ?: return fail("No unique match for '$target'. Use a full contact name.")
         val number = GeminiToolMapper.phone(match.phone) ?: return fail("No valid phone number for " + match.name)
-        val direct = !batch && GeminiToolMapper.exactContact(target,match) && !studio.getBoolean("protective",false) &&
+        if (!canAct()) return fail("Unlock your phone first")
+        val direct = !batch && GeminiToolMapper.directMatch(target,match) && !studio.getBoolean("protective",false) &&
             checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
         startActivity(Intent(action, Uri.fromParts("tel",number,null)))
@@ -205,7 +195,7 @@ private val noteLock = Any()
 /** Device-only speech. Never dispatch a command from background audio. */
 class WakeService : Service(), RecognitionListener {
     private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) { stopSelf() }
+        override fun onReceive(context: Context?, intent: Intent?) { finishListening() }
     }
     override fun onCreate() {
         super.onCreate()
@@ -214,6 +204,10 @@ class WakeService : Service(), RecognitionListener {
     private val handler = Handler(Looper.getMainLooper())
     private var speech: SpeechRecognizer? = null
     private var stopped = false
+    private fun finishListening() {
+        stopped = true
+        stopSelf()
+    }
     private var single = false
     private var routed = false
     private var idleRetries = 0
@@ -221,7 +215,7 @@ class WakeService : Service(), RecognitionListener {
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop" || SkydiveForeground.active != null || studio.getBoolean("private",false)) {
-            stopSelf()
+            finishListening()
             return START_NOT_STICKY
         }
         if (speech != null) return START_NOT_STICKY
@@ -239,29 +233,31 @@ class WakeService : Service(), RecognitionListener {
                 if(!routed) Toast.makeText(this,"Headset unavailable · using default microphone",Toast.LENGTH_SHORT).show()
             }
             speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply { setRecognitionListener(this@WakeService) }
-            handler.postDelayed({ stopSelf() },if (single) 20000L else if (studio.getBoolean("eco",false)) 60000L else 300000L)
+            handler.postDelayed({ finishListening() },if (single) 20000L else if (studio.getBoolean("eco",false)) 60000L else 300000L)
             listen()
-        }.onFailure { stopSelf() }
+        }.onFailure { finishListening() }
         return START_NOT_STICKY
     }
     private fun listen() {
         if (stopped) return
-        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return stopSelf()
-        if (SkydiveForeground.active != null) return stopSelf()
+        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return finishListening()
+        if (SkydiveForeground.active != null) return finishListening()
         runCatching {
             speech?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,850L)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true).apply {
                     val lang = studio.getString("locale",null)
                     if (lang != null && lang in VoiceStyle.languages.drop(1)) putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
                 })
-        }.onFailure { stopSelf() }
+        }.onFailure { finishListening() }
     }
     private fun retry() {
         val eco = studio.getBoolean("eco", false)
         val delay = when {
             eco -> 3000L
-            idleRetries == 0 -> 900L
+            idleRetries == 0 -> 300L
             idleRetries == 1 -> 2000L
             else -> 3500L
         }
@@ -270,26 +266,46 @@ class WakeService : Service(), RecognitionListener {
     }
     override fun onResults(results: Bundle?) {
         if (stopped) return
-        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return stopSelf()
-        idleRetries = 0
+        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return finishListening()
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-        val command = if(single) text else LocalCommands.wake(text, studio.getString("phrase","Hey Dot")!!)
-        if(command == null) return retry()
+        if (studio.getBoolean("private",false) || SkydiveForeground.active != null) return finishListening()
+        val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
+        val wake = LocalCommands.wake(text.trim(),studio.getString("phrase","Hey Dot")!!)
+        val command = wake ?: if (single) text.trim() else return retry()
+        if (command.isBlank()) {
+            if (!single && VoiceCommand.reliable(confidence) && StudioActivity.visible != null) {
+                single = true
+                handler.postDelayed({ finishListening() },12000)
+                handler.postDelayed({ listen() },150)
+                return
+            }
+            return finishListening()
+        }
+        stopped = true
+        StudioActivity.visible?.let {
+            it.heard(command,VoiceCommand.reliable(confidence))
+            return finishListening()
+        }
         val open = Intent(this,StudioActivity::class.java).putExtra("heard",command).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pending = PendingIntent.getActivity(this,2,open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        if (StudioActivity.visible != null) StudioActivity.visible?.heard(command)
-        else if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) getSystemService(NotificationManager::class.java)!!.notify(46,Notification.Builder(this,"wake")
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) getSystemService(NotificationManager::class.java)!!.notify(46,Notification.Builder(this,"wake")
             .setContentTitle("Dot heard you").setContentText("Tap to review your command")
             .setSmallIcon(R.drawable.notification_cursor).setContentIntent(pending).setAutoCancel(true).build())
-        stopSelf()
+        finishListening()
     }
     override fun onError(error: Int) {
         if (stopped) return
-        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return stopSelf()
+        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return finishListening()
         if (!single && error in listOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) retry()
         else {
-            Toast.makeText(this,"Local speech unavailable ($error). Check your voice language pack.",Toast.LENGTH_LONG).show()
-            stopSelf()
+            stopped = true
+            val hint = when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No clear speech. Try again closer to the mic."
+                SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Microphone busy. Close other voice apps and retry."
+                else -> "Speech unavailable ($error). Check microphone access and offline language pack."
+            }
+            Toast.makeText(this,hint,Toast.LENGTH_LONG).show()
+            finishListening()
         }
     }
     override fun onDestroy() {
@@ -306,6 +322,11 @@ class WakeService : Service(), RecognitionListener {
     override fun onEndOfSpeech() {}
     override fun onBufferReceived(data: ByteArray?) {}
     override fun onRmsChanged(level: Float) { StudioActivity.visible?.amplitude(level) }
-    override fun onPartialResults(data: Bundle?) {}
+    override fun onPartialResults(data: Bundle?) {
+        if (stopped || !canAct() || studio.getBoolean("private",false)) return
+        val words = data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
+        if (single || LocalCommands.wake(words,studio.getString("phrase","Hey Dot")!!) != null)
+            StudioActivity.visible?.previewVoice(words)
+    }
     override fun onEvent(type: Int,data: Bundle?) {}
 }

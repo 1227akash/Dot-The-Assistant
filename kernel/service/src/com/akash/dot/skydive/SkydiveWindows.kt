@@ -34,8 +34,11 @@ class SkydiveWindows : AccessibilityService() {
         return super.onUnbind(intent)
     }
     override fun onInterrupt() { SkydiveForeground.active?.end() }
+    var touchSequence = 0L
+        private set
     private var lastObserveAt = 0L
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) touchSequence++
         val active = SkydiveForeground.active ?: return
         if (event.isPassword || com.akash.dot.protectedApp(event.packageName?.toString().orEmpty(),studio.getString("protected","").orEmpty())) {
             active.end("Protected screen · session ended")

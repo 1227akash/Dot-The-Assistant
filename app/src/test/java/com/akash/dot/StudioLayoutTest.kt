@@ -33,6 +33,25 @@ class StudioLayoutTest {
         assertFalse(Usage(app).begin("blocked"))
         assertFalse(app.studio.getString("history","")!!.contains("blocked"))
     }
+    @Test fun onlyFinalForegroundSpeechRunsWithoutTap() {
+        val controller = Robolectric.buildActivity(StudioActivity::class.java).setup().windowFocusChanged(true)
+        val host = controller.get()
+        val root = host.findViewById<ViewGroup>(android.R.id.content)
+        fun children(): List<View> {
+            val panel = (root.getChildAt(0) as ScrollView).getChildAt(0) as LinearLayout
+            return (0 until panel.childCount).map { panel.getChildAt(it) }
+        }
+        children().filterIsInstance<Button>().single { it.text.startsWith("Quick Commands") }.performClick()
+        fun displayed(value: String) = children().filterIsInstance<TextView>().any { it.text.toString() == value }
+        host.beginListening(children().filterIsInstance<DotOrb>().single())
+        host.previewVoice("24 × 8")
+        assertFalse(displayed("192"))
+        host.heard("24 × 8",true)
+        assertTrue(displayed("192"))
+        host.heard("12 × 8")
+        assertFalse(displayed("96"))
+        controller.pause().stop().destroy()
+    }
     @Test fun offlineCommandFromUi() {
         val controller = Robolectric.buildActivity(StudioActivity::class.java).setup()
         val root = controller.get().findViewById<ViewGroup>(android.R.id.content)

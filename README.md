@@ -4,7 +4,7 @@
 
 **[Visit the website](https://1227akash.github.io/Dot-The-Assistant/) · [Download the latest APK](https://github.com/1227akash/Dot-The-Assistant/releases/latest) · [Try the interactive demo](https://1227akash.github.io/Dot-The-Assistant/#overview)**
 
-Dot helps you use your Android phone by voice. Ask it to open an app, find a chat or draft a message in Hindi, Hinglish or English. During a live session, Dot uses Google’s Gemini Live API to understand what you say and what’s on the screen you share.
+Dot helps you use your Android phone by voice. Ask it to open an app, find a chat, draft or send a message in Hindi, Hinglish or English. During a live session, Dot uses Google’s Gemini Live API to understand what you say and what’s on the screen you share.
 
 **Founded & built by [Akash Tiwari](https://github.com/1227akash).** The banner pairs a screenshot of the live website with a mockup of the Android Home screen. The logo comes from the [original app artwork](app/src/main/res/drawable-nodpi/cursor.png).
 
@@ -32,12 +32,22 @@ The download links above still point to the published release. For the new sourc
 
 Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Simplified into 7 easy-to-understand panels: **Privacy & Security**, **AI & Vision**, **Quick Commands**, **Routines**, **Notes & Memory**, **Usage & Limits**, and **Laptop Remote**. Start with local commands like `call Aman`, `speaker on`, `volume 50%`, `timer 10`, or `note Buy milk`. See the [changelog](CHANGELOG.md) for details.
 
+### Voice calls and messages
+
+In **Dot Studio → Quick Commands**, grant Contacts and Phone for calls. Choose your installed dictation language. Use **Voice names** to map the exact spelling your recognizer returns to a saved full name, e.g. `अमन = Aman Verma`. A saved mapping takes priority. Clear its line to remove it. Use a number with country code for WhatsApp.
+
+Tap **Speak once** or start the wake word. Keep Quick Commands visible and unlocked. Partial words appear as a preview. Final results run by default unless the recognizer reports low confidence. Switch off **Run clear final voice commands immediately** for manual review. Background notifications require review. For a message, put the recipient first, then the send instruction and text. Words like “then” inside the message are literal. Use one message per command. Live needs a complete current voice transcript to use its message tool.
+
+WhatsApp is the default. Dot opens a chat via a WhatsApp link and uses **DOT Controls** accessibility to try one Send tap only with a matching visible title and identical draft. A changed interface, touch, locked phone or timeout can leave the message for review. Check the conversation before retrying. Protective Assistant and multi-step plans require manual sending. There is no automatic fallback to SMS. Enable optional SMS access only for explicit SMS commands. Neither a tap nor SMS submission proves delivery.
+
 > **v2.6.0 highlights:** Instant direct calling in Hindi, English & Hinglish (`CALL_PHONE`), during-call speakerphone toggle & smart volume control, simplified Dot Studio (removed `Messages`, notification listener & `Task · Ask`), hardened HTTPS/CA/SHA-256 security, expanded banking/UPI protection, bug fixes, and battery optimizations.
 
 ## What you can say
 
 | Try saying | What Dot can do |
 | --- | --- |
+| “Aman ko message bhejo ki main aa raha hoon” | Open WhatsApp and try Send once when the chat and draft match. |
+| “Send an SMS to Aman Verma saying I am outside” | Use carrier SMS only when explicitly requested. Charges may apply. |
 | “WhatsApp pe Riya ko likho, main 10 minute mein aa raha hoon.” | Find a chat and type a draft in Roman Hinglish. Check the name and message before sending. |
 | “Open Maps” or “Go back” | Find an installed app, scroll or navigate with DOT Controls. |
 | “Switch to the front camera” | Open camera controls, take a photo or switch lenses in supported apps. |
@@ -62,6 +72,7 @@ Dot can read shared content and take actions on your behalf. AI can choose the w
 | --- | --- |
 | Microphone and screen sharing | Sends live audio and shared screen images to Gemini Live. Tool results can include on-screen text. Review [Google’s API terms](https://ai.google.dev/gemini-api/terms). |
 | Accessibility | Reads interface elements and performs actions such as taps, scrolling and typing. You can disable DOT Controls in Android Settings. |
+| Phone and SMS | Direct calls need Phone permission. Optional SMS access sends explicitly requested carrier messages. If SMS access is unavailable Dot opens a draft. |
 | Contacts and media | Enables contact lookup and gallery features. Only grant the access you need. |
 | API key | Studio uses separate keys for each provider. Gemini and Live use the same Google key. The saved copy is encrypted with AES-GCM using Android Keystore. Manage keys in Studio → AI & Vision. |
 

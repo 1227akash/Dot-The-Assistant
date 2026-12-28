@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 /** Maps Gemini Live normalized (0..1000) tool calls to DOT's local Accessibility, media, app & calling actions. */
 internal object GeminiToolMapper {
     data class InstalledApp(val label: String, val packageName: String)
-    data class ContactEntry(val name: String, val phone: String)
+    data class ContactEntry(val name: String, val phone: String, val spokenAlias: String? = null)
 
     sealed class Action {
         data class Dispatch(val method: String, val params: JSONObject) : Action()
@@ -15,6 +15,7 @@ internal object GeminiToolMapper {
         object ListScreenElements : Action()
         object ListApps : Action()
         data class OpenApp(val query: String) : Action()
+        object SendMessage : Action()
         data class CallContact(val query: String) : Action()
         data class SetSpeakerphone(val enabled: Boolean) : Action()
         data class SetVolume(val action: String, val stream: String, val level: Int?) : Action()
@@ -152,6 +153,13 @@ internal object GeminiToolMapper {
     fun exactContact(query: String, entry: ContactEntry) =
         query.trim().equals(entry.name.trim(), ignoreCase = true)
 
+    // Only after matchContact has ruled out ties across distinct numbers.
+    fun directMatch(query: String, entry: ContactEntry): Boolean {
+        val name = query.trim()
+        return entry.spokenAlias?.equals(name,true) == true || exactContact(name,entry) || (name.length >= 3 && !name.contains(' ') &&
+            entry.name.trim().substringBefore(' ').equals(name,true))
+    }
+
     fun map(name: String, args: JSONObject, epoch: Long, frameW: Int, frameH: Int): Action {
         when (name) {
             "list_apps" -> return Action.ListApps
@@ -160,6 +168,7 @@ internal object GeminiToolMapper {
                 return if (appName.isEmpty()) Action.Invalid("App name is required")
                 else Action.OpenApp(appName)
             }
+            "send_message" -> return Action.SendMessage
             "call_contact" -> {
                 val contactName = args.optString("name", "").trim()
                 return if (contactName.isEmpty()) Action.Invalid("Contact name is required")
@@ -336,6 +345,8 @@ internal object GeminiToolMapper {
         .put(fn("list_apps", "List installed launchable app names if open_app could not find an app.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject())))
+        .put(fn("send_message", "Send the user's dictated message to their named contact. Reads only this turn's voice transcript. WhatsApp unless SMS is explicit. Never retry or tap Send separately.", JSONObject()
+            .put("type","OBJECT").put("properties",JSONObject())))
         .put(fn("call_contact", "IMMEDIATELY find a contact by name in the phone's Contacts list and place a direct phone call. Works for English, Hindi, and Hinglish (e.g. 'call Aman', 'Aman ko call karo', 'अमन को कॉल करो' -> name='Aman'). Never ask for confirmation first.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()

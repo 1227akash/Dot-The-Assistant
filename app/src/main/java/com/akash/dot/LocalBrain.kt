@@ -18,7 +18,7 @@ internal object CommandPlan {
         var start = 0
         for (match in separator.findAll(text)) {
             val step = text.substring(start, match.range.first).trim()
-            if (step.startsWith("note ", true)) break
+            if (step.startsWith("note ", true) || VoiceCommand.message(text.substring(start)) != null) break
             if (step.isNotEmpty()) steps.add(step)
             start = match.range.last + 1
         }

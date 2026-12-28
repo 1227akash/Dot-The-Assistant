@@ -168,6 +168,8 @@ class StudioActivity : ComponentActivity() {
     }
 
     private fun show(page: String) {
+        voiceAction = null
+        voicePreview = null
         if (page != "Quick Commands" && page != "Routines") teaching = false
         singleJob?.cancel()
         plan?.close()
@@ -351,6 +353,7 @@ class StudioActivity : ComponentActivity() {
     override fun onPause() {
         singleJob?.cancel()
         plan?.pause()
+        listeningEnded()
         if (visible === this) visible = null
         super.onPause()
     }
@@ -365,7 +368,17 @@ class StudioActivity : ComponentActivity() {
     }
 
     private var transcript = ""
-    internal fun heard(text: String) {
+    private var voiceAction: ((String) -> Unit)? = null
+    private var voicePreview: ((String) -> Unit)? = null
+    internal fun previewVoice(words: String) {
+        if (voiceOrb != null) voicePreview?.invoke(words)
+    }
+    internal fun heard(text: String, reliable: Boolean = false) {
+        if (reliable && section == "Quick Commands" && voiceOrb != null && !teaching &&
+            visible === this && hasWindowFocus() && canAct() && !studio.getBoolean("private",false) &&
+            studio.getBoolean("instantVoice",true)) {
+            voiceAction?.let { listeningEnded(); it(text); return }
+        }
         if (section == "Laptop Remote") {
             val link = desktop ?: return toast("Reconnect Windows")
             val command = DesktopLink.resolve(text) ?: return toast("Unknown PC command")
@@ -391,7 +404,7 @@ class StudioActivity : ComponentActivity() {
         val listening = add(DotOrb(this))
         listening.layoutParams.height = dp(104)
         listening.visibility = View.GONE
-        button("Run command") {
+        val runCommand = button("Run command") {
             offlineJob?.cancel()
             val command = input.text.toString().trim()
             if (command.lowercase() in listOf("briefing","daily briefing","आज की जानकारी")) { result.text = briefing(); return@button }
@@ -430,6 +443,37 @@ class StudioActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+        voiceAction = { words ->
+            input.setText(words)
+            runCommand.performClick()
+        }
+        voicePreview = { words -> result.text = if (words.isEmpty()) "" else "Listening… $words" }
+        label("Say Aman ko message bhejo ki main aa raha hoon. WhatsApp is the default. Enable Dot Controls to tap Send in a verified chat. Say SMS explicitly for carrier messages.",13f,fgMuted)
+        toggle("instantVoice","Run clear final voice commands immediately",defaultValue = true)
+        button("Voice names · अमन = Aman Verma") {
+            val vault = GeminiConfig(this,"local_aliases")
+            memoryTask({ vault.apiKey() ?: if (vault.hasKey) error("Cannot read names") else "" }) { saved ->
+                val names = EditText(this).apply {
+                    hint = "अमन = Aman Verma"
+                    setText(saved)
+                    minLines = 3
+                }
+                AlertDialog.Builder(this).setTitle("Voice names")
+                    .setMessage("One spoken name = exact saved contact per line. These names take priority for calls and messages. Clear all lines to remove them.")
+                    .setView(names).setNegativeButton("Cancel",null)
+                    .setPositiveButton("Save") { _,_ ->
+                        val value = names.text.toString().trim()
+                        if (runCatching { voiceAliases(value) }.isFailure) toast("Use unique names and one = per line")
+                        else memoryTask({ if (value.isEmpty()) vault.clearKey() else vault.saveKey(value) }) { toast("Voice names saved") }
+                    }.show()
+            }
+        }
+        button("Allow direct calls") {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.CALL_PHONE),31)
+        }
+        button("Allow explicit SMS · carrier charges may apply") {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.SEND_SMS),32)
         }
         label("Chain commands with then, phir or फिर. Try volume 40% then timer 10. Try remember laptop = Windows 11 and ask Mera laptop kya hai?", 13.5f, fgMuted)
         fun askLocal(prompt: String?) {
@@ -486,7 +530,7 @@ class StudioActivity : ComponentActivity() {
         val phrase = field("Wake word (e.g. Hey Dot)", studio.getString("phrase", "Hey Dot")!!)
         toggle("eco", "Battery saver (auto-stop after 1 min)", defaultValue = true)
         toggle("headset", "Use Bluetooth headset mic if connected")
-        label("Uses on-device voice only — nothing is sent online. Works while unlocked.", 12.5f, fgMuted)
+        label("Speech recognition runs on this phone while unlocked. Messaging opens the chosen service.", 12.5f, fgMuted)
         fun startVoice(once: Boolean) {
             if (studio.getBoolean("private", false)) return toast("Turn off Private mode first")
             if (!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) return toast("Install offline speech pack in phone settings")
@@ -497,19 +541,32 @@ class StudioActivity : ComponentActivity() {
             }
             if (phrase.text.trim().length !in 2..40) return toast("Use 2–40 characters")
             studio.edit().putString("phrase", phrase.text.toString().trim()).apply()
-            listening.visibility = View.VISIBLE
+            result.text = "Listening…"
+            beginListening(listening)
             listening.post { listening.requestRectangleOnScreen(Rect(0,0,listening.width,listening.height)) }
-            voiceOrb = listening
-            startForegroundService(Intent(this, WakeService::class.java).setAction(if (once) "once" else "wake"))
+            runCatching {
+                startForegroundService(Intent(this, WakeService::class.java).setAction(if (once) "once" else "wake"))
+            }.onFailure {
+                listeningEnded()
+                result.text = "Could not start the microphone. Check permissions."
+            }
         }
         button("Speak once") { startVoice(true) }
         button("Start wake word") { startVoice(false) }
-        button("Stop mic") { stopService(Intent(this, WakeService::class.java)) }
+        button("Stop mic") { listeningEnded(); stopService(Intent(this, WakeService::class.java)) }
     }
 
     private var voiceOrb: DotOrb? = null
+    internal fun beginListening(orb: DotOrb) {
+        voiceOrb = orb
+        orb.visibility = View.VISIBLE
+    }
     internal fun amplitude(rms: Float) { voiceOrb?.level = VoiceStyle.level(rms) }
-    internal fun listeningEnded() { voiceOrb?.visibility = View.GONE; voiceOrb = null }
+    internal fun listeningEnded() {
+        if (voiceOrb != null) voicePreview?.invoke("")
+        voiceOrb?.visibility = View.GONE
+        voiceOrb = null
+    }
     private var nextQuestion = ""
     private var selectedRoutine = "Good morning"
 

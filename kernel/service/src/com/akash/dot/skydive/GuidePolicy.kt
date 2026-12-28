@@ -12,7 +12,7 @@ internal object GuidePolicy {
     private val code = Regex("""\d{4,8}""")
     fun sensitive(text: String) = restricted.containsMatchIn(text.replace('_',' ')) || code.matches(text.trim())
     fun guarded(action: GeminiToolMapper.Action): Boolean = when (action) {
-        is GeminiToolMapper.Action.CallContact -> true
+        GeminiToolMapper.Action.SendMessage, is GeminiToolMapper.Action.CallContact -> true
         is GeminiToolMapper.Action.GalleryAction -> action.action in setOf("delete","share")
         is GeminiToolMapper.Action.TapText -> sensitive(action.query)
         is GeminiToolMapper.Action.Dispatch -> action.method == "click" ||

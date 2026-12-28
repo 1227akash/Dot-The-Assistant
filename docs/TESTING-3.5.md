@@ -23,7 +23,7 @@ Open **Dot Studio** from the three-dot menu outside Live. Quick Commands works w
 
 - Run three arithmetic steps and check that each appears in order. The configured delay between completed local steps is 160 ms. This is a scheduling interval, not a device benchmark. A failed step shows Retry and holds the rest of the plan. Opening an external app pauses before the next step.
 - Edit a routine without saving and check that each numbered button reflects the new text. During teaching, try an unknown command. It should not be added to the lesson.
-- Create two sample contacts with the same name and different numbers. Dot should request a more specific name. Partial matches open the dialer for review. Test with dummy numbers only.
+- Create two sample contacts with the same name and different numbers. Dot should request a more specific name. An unambiguous first name of at least three characters can call directly. Other partial matches open the dialer for review. Test with dummy numbers only.
 - When rescheduling or cancelling a routine, verify that the old alarm is ignored. An automatic volume change more than an hour late becomes a review notification.
 - Check a one-word Live answer, a long answer and an interruption. Verify the final syllable plays before the listening indicator returns. Switch apps during guidance and confirm an old target is discarded.
 - Enable reduced motion and check the cursor near each corner, including at 125% size. Rotate the display and stop Live during a screen update.
@@ -50,3 +50,13 @@ Check the signed artifact using Android Build Tools, replacing the file name wit
 ```
 
 The published v2.6.0 certificate SHA-256 is `39f5500a5fbb6abb9812cb02a342a9589fcaeb51d5dc7dbc1031489e1412ca50`. Confirm matching signing identity and an in-place upgrade on a test device before distribution. Verify retained routines and notes. Generate the matching .apk.sha256 file for the updater if publishing later.
+
+## Voice dispatch on a test phone
+
+Use dedicated test contacts and accounts you control. Disable carrier sending unless intentionally testing a chargeable SMS.
+
+1. Select Hindi or English (India), grant microphone access and start Speak once. Pause briefly between words. Check that only the final result runs once. Compare with instant execution disabled and with a notification opened later.
+2. Test a unique first name, duplicate numbers under one name, a missing contact and an explicit voice name. Check that a stale mapping cannot call a different partial match.
+3. Say “Aman ko message bhejo ki time then call Rahul”. Inspect the WhatsApp recipient and entire text. Verify one Send tap, no call to Rahul and no SMS. Try the same with a missing accessibility service, a changed chat, changed text, a touch, Protective Assistant and screen lock. Expect no automatic tap in each case.
+4. In Live compare a draft request with a send request. Repeat in Screen Tutor. Verify that a missing current transcript cannot trigger the message tool. Test WhatsApp unavailable and SMS permission denied separately.
+5. Time speech end to first visible action on device. Record the phone model, installed speech pack and WhatsApp version. Host tests do not validate real app view IDs, speech quality, delivery or latency.
