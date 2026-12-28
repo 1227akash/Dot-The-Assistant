@@ -1,6 +1,7 @@
 package com.akash.dot
 
 import android.app.*
+import kotlinx.coroutines.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.*
@@ -126,7 +127,17 @@ class StudioActivity : ComponentActivity() {
         }
     }
 
+    private var plan: PlanRunner? = null
+    private var offlineJob: Job? = null
+    private fun previewPlan(steps: List<String>) {
+        if (steps.size !in 1..12) return toast("Enter 1–12 steps")
+        plan?.close()
+        plan = PlanRunner(this, steps).also { it.show() }
+    }
+
     private fun show(page: String) {
+        plan?.close()
+        offlineJob?.cancel()
         if (section == "Quick Commands" && page != section) stopService(Intent(this, WakeService::class.java))
         remote?.close(); remote = null
         if (page != "Quick Commands") listeningEnded()
@@ -175,7 +186,52 @@ class StudioActivity : ComponentActivity() {
 
     private fun memory() {
         label("Everything stays encrypted on this phone. Turn on sharing only if you want AI replies to know your preferences.", 13.5f, fgMuted)
-        toggle("personalize", "Share my profile with AI replies")
+        toggle("personalize", "Share profile and last question with AI replies")
+        label("Personal Memory 2.0", 18f, bold = true)
+        label("Up to 100 facts. Search locally or type recall followed by a keyword. These facts stay separate from your shared profile.", 13f, fgMuted)
+        val facts = Facts(this)
+        val name = field("Name or search term · e.g. laptop")
+        val value = field("Value · e.g. Windows 11")
+        val results = add(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL })
+        fun search() {
+            results.removeAllViews()
+            val matches = facts.search(name.text.toString().trim())
+            if (matches.isEmpty()) return toast("No matching memories")
+            for ((key, text) in matches) {
+                results.addView(Button(this).apply {
+                    isAllCaps = false
+                    this.text = "$key · $text"
+                    setOnClickListener {
+                        name.setText(key)
+                        value.setText(text)
+                        results.removeAllViews()
+                    }
+                })
+            }
+        }
+        button("Search · tap a result to edit") { search() }
+        button("Save fact") {
+            val key = name.text.toString().trim()
+            val data = value.text.toString().trim()
+            if (key.length !in 1..60 || data.length !in 1..500) return@button toast("Use 1–60 characters for name and 1–500 for value")
+            if (facts.search("").size >= 100 && facts.search(key).none { it.first == key.lowercase() })
+                return@button toast("Memory full. Delete a fact first.")
+            facts.save(key, data)
+            results.removeAllViews()
+            toast("Saved on device")
+        }
+        button("Delete fact") {
+            val key = name.text.toString().trim().lowercase()
+            if (facts.search(key).none { it.first == key }) return@button toast("Enter an exact saved name")
+            AlertDialog.Builder(this).setMessage("Delete $key?").setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ ->
+                    runCatching { facts.remove(key) }.onSuccess {
+                        results.removeAllViews()
+                        name.text.clear()
+                        value.text.clear()
+                    }.onFailure { toast("Could not delete fact") }
+                }.show()
+        }
         toggle("remember", "Remember my last question on this phone")
         for ((key, title) in listOf("profile" to "About me (name, habits, favorites)", "recent" to "Last question", "notes" to "My notes")) {
             val vault = GeminiConfig(this, "local_" + key)
@@ -225,10 +281,13 @@ class StudioActivity : ComponentActivity() {
         intent.getStringExtra("heard")?.let { intent.removeExtra("heard"); heard(it) }
     }
     override fun onPause() {
+        plan?.pause()
         if (visible === this) visible = null
         super.onPause()
     }
     override fun onDestroy() {
+        plan?.close()
+        offlineJob?.cancel()
         remote?.close(); remote = null
         super.onDestroy()
     }
@@ -248,12 +307,39 @@ class StudioActivity : ComponentActivity() {
         listening.layoutParams.height = dp(104)
         listening.visibility = View.GONE
         button("Run command") {
+            offlineJob?.cancel()
             val command = input.text.toString().trim()
             val routine = listOf("Good morning", "Driving", "Study", "Good night", "Busy").firstOrNull { command.equals(it, true) }
             if (routine != null) {
                 selectedRoutine = routine
                 show("Routines")
-            } else result.text = runLocal(command)
+            } else {
+                val steps = CommandPlan.parse(command)
+                if (steps.size > 1) previewPlan(steps) else result.text = runLocal(command)
+            }
+        }
+        label("Chain commands with then, phir or फिर. Try volume 40% then timer 10. Use recall laptop to find a saved fact.", 13.5f, fgMuted)
+        fun askLocal(prompt: String?) {
+            offlineJob?.cancel()
+            result.text = "Checking this phone…"
+            offlineJob = CoroutineScope(Dispatchers.Main).launch {
+                try {
+                    result.text = prompt?.let { localAnswer(it) } ?: nano(prompt) { result.text = it }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    result.text = "Offline answer unavailable. Try time, date, battery or recall."
+                }
+            }
+        }
+        button("Ask offline") {
+            val prompt = input.text.toString().trim()
+            if (prompt.isBlank()) toast("Enter a question") else askLocal(prompt)
+        }
+        button("Prepare Gemini Nano") {
+            if (studio.getBoolean("private", false)) return@button toast("Model downloads disabled in Private mode")
+            AlertDialog.Builder(this).setMessage("On supported phones this may download a large model. Use Wi-Fi. Questions stay on this phone.")
+                .setPositiveButton("Prepare") { _, _ -> askLocal(null) }.setNegativeButton("Cancel", null).show()
         }
         button("Send to AI & Vision") {
             nextQuestion = input.text.toString()
@@ -293,7 +379,7 @@ class StudioActivity : ComponentActivity() {
     private var selectedRoutine = "Good morning"
 
     private fun routines() {
-        label("Pick a routine and tap any step to run it.", 13.5f, fgMuted)
+        label("Review and run the whole routine or tap an individual step.", 13.5f, fgMuted)
         val templates = linkedMapOf(
             "Good morning" to "time\nweather\nreminders",
             "Driving" to "music\nmaps",
@@ -303,6 +389,9 @@ class StudioActivity : ComponentActivity() {
             "Custom" to "open Maps"
         )
         val editor = field("One step per line")
+        button("Run all · review steps") {
+            previewPlan(editor.text.lines().map { it.trim() }.filter { it.isNotBlank() })
+        }
         val list = add(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL })
         var current = selectedRoutine
         fun refresh() {
@@ -319,15 +408,7 @@ class StudioActivity : ComponentActivity() {
                     }
                     setOnClickListener {
                         runCatching {
-                            when (line.trim().lowercase()) {
-                                "time" -> toast(java.text.DateFormat.getTimeInstance().format(java.util.Date()))
-                                "weather" -> startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=weather")))
-                                "maps" -> startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0")))
-                                "music" -> startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
-                                "reminders" -> startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS))
-                                "dnd" -> startActivity(Intent("android.settings.ZEN_MODE_SETTINGS"))
-                                else -> toast(runLocal(line))
-                            }
+                            toast(runStep(line, batch = false))
                             alpha = .65f
                         }.onFailure { toast("App not installed or permission needed") }
                     }

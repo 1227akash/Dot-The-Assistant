@@ -113,16 +113,27 @@ internal object LocalCommands {
     }
 }
 
-internal fun Activity.runLocal(raw: String): String {
+internal fun Activity.runLocal(raw: String, batch: Boolean = false, next: () -> Unit = {}): String {
     val text = raw.trim().lowercase()
-    LocalCommands.calculate(text)?.let { return it }
+    localAnswer(raw)?.let { next(); return it }
+    when {
+        text.startsWith("note ") -> {
+            val notes = GeminiConfig(this,"local_notes")
+            val value = listOfNotNull(notes.apiKey(),raw.trim().drop(5)).joinToString("\n")
+            if (value.length>4000) return "Notes full. Edit in Memory first."
+            notes.saveKey(value)
+            next()
+            return "Note saved"
+        }
+    }
     LocalCommands.speakerCommand(raw)?.let { on ->
         val ok = DeviceControls.setSpeakerphone(this, on)
+        if (ok) next()
         return if (ok) (if (on) "Speaker turned ON" else "Speaker turned OFF")
         else "Could not switch speaker (Android may require tapping Speaker on the call screen)"
     }
     LocalCommands.volumeCommand(raw)?.let { req ->
-        return DeviceControls.adjustVolume(this, req.action, req.stream, req.level)
+        return DeviceControls.adjustVolume(this, req.action, req.stream, req.level).also { if (it != "Audio unavailable") next() }
     }
     LocalCommands.extractCallTarget(raw)?.let { target ->
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
@@ -151,9 +162,10 @@ internal fun Activity.runLocal(raw: String): String {
             ?: return "Contact '$target' not found"
         val cleaned = match.phone.replace(Regex("[^+0-9*#]"), "")
         if (cleaned.isEmpty()) return "No valid phone number for ${match.name}"
-        val direct = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val direct = !batch && checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
         startActivity(Intent(action, Uri.parse("tel:$cleaned")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (batch) return "Review number in dialer · " + match.name
         return if (direct) "Calling ${match.name}…" else "Opened dialer for ${match.name} (allow Direct Calling for instant dial)"
     }
     val minutes = LocalCommands.minutes(text)
@@ -175,12 +187,7 @@ internal fun Activity.runLocal(raw: String): String {
             val camera = getSystemService(CameraManager::class.java)!!
             val id = camera.cameraIdList.firstOrNull { camera.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true } ?: return "No flash"
             camera.setTorchMode(id,text.endsWith("on"))
-        }
-        text.startsWith("note ") -> {
-            val notes = GeminiConfig(this,"local_notes")
-            val value = listOfNotNull(notes.apiKey(),raw.trim().drop(5)).joinToString("\n")
-            if (value.length>4000) return "Notes full. Edit in Memory first."
-            notes.saveKey(value)
+            next()
         }
         else -> return "Try a command shown above"
     }

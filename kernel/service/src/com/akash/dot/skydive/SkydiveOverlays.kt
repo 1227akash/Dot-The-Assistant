@@ -37,6 +37,8 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or FLAG_KEEP_SCREEN_ON))
     }
 
+    fun signal(state: DotState) = pointer.signal(state)
+
     fun connected(voice: Boolean) {
         if (voice) pointer.greet() else pointer.finishConnecting()
     }

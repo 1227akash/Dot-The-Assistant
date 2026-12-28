@@ -47,6 +47,29 @@ class StudioLayoutTest {
         assertTrue(children().filterIsInstance<TextView>().any { it.text.toString() == "192" })
         controller.pause().stop().destroy()
     }
+    @Test fun planWaitsForReviewAndCanPauseAndResume() {
+        val controller = Robolectric.buildActivity(StudioActivity::class.java).setup()
+        val runner = PlanRunner(controller.get(), listOf("7 × 6", "4 + 5"))
+        runner.show()
+        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        val button = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+        val clock = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun message() = dialog.findViewById<TextView>(android.R.id.message).text.toString()
+        assertFalse(message().contains("42"))
+        button.performClick()
+        clock.idle()
+        assertTrue(message().contains("42"))
+        button.performClick()
+        clock.idleFor(2, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals("Resume", button.text.toString())
+        button.performClick()
+        clock.idle()
+        assertEquals("Done", button.text.toString())
+        assertTrue(message().contains("9"))
+        runner.close()
+        controller.pause().stop().destroy()
+    }
+
     @Test fun everyPanelFitsSmallPhone() = checkWidth(320)
     @Test fun widePhone() = checkWidth(640)
     private fun checkWidth(width: Int) {

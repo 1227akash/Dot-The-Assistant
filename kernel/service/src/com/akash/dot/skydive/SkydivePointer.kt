@@ -8,7 +8,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
+import android.os.PowerManager
 import com.akash.dot.R
 import com.akash.dot.studio
 import kotlin.math.roundToInt
@@ -27,7 +27,11 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     private var greetingPending = false
     private var connecting = false
     // The rounded tip of the rendered cursor is at (4, 4) inside its 44 dp box.
-    private val cursor = ImageView(context).apply {
+    fun signal(state: DotState) {
+        if (cursor.signal(state) && isAttachedToWindow && (available || connecting)) animateStatus()
+    }
+
+    private val cursor = SignalCursor(context).apply {
         setImageResource(R.drawable.cursor)
         if (context.studio.getBoolean("tint", false)) setColorFilter(com.akash.dot.GeminiConfig(context).logoColor.accentHex, PorterDuff.Mode.MULTIPLY)
         setLayerType(LAYER_TYPE_SOFTWARE, Paint().apply {
@@ -38,8 +42,12 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     private val idle = CursorIdle()
     private val rocking = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = CursorIdle.PERIOD_MS
-        repeatCount = ValueAnimator.INFINITE
-        addUpdateListener { cursor.rotation = idle.angle(it.currentPlayTime) }
+        // Settle after each state change so the overlay does not continually change shared frames.
+        repeatCount = 0
+        addUpdateListener {
+            cursor.rotation = idle.angle(it.currentPlayTime)
+            cursor.phase = it.animatedFraction
+        }
     }
     private val pulse = object : View(context) {
         private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -116,6 +124,12 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun animateStatus() {
+        if (context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) {
+            if (rocking.isStarted) stopIdle()
+        } else if (!rocking.isStarted && ValueAnimator.areAnimatorsEnabled()) rocking.start()
+    }
+
     private fun stopIdle() {
         rocking.cancel()
         cursor.rotation = 0f
@@ -160,7 +174,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         }
         val bubble = greeting ?: return
         if (!isAttachedToWindow) return
-        if (!rocking.isStarted && ValueAnimator.areAnimatorsEnabled()) rocking.start()
+        animateStatus()
         if (!greetingPending) return
         // onSizeChanged runs after measuring the children. Change the text outside that layout.
         if (isInLayout) {

@@ -61,8 +61,6 @@ internal class GeminiSession(
         private const val MIC_CHUNK_BYTES = 960 // 30ms of 16kHz 16-bit LE mono PCM for fast hearing
         private const val PREBUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 140 / 1000 // 140ms jitter buffer
         private const val PLAYBACK_BUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 2 // 2.0s ring buffer (prevents underruns)
-        private const val FRAME_INTERVAL_MS = 900L
-        private const val UNCHANGED_FRAME_KEEPALIVE_MS = 12_000L
         private const val ACTION_FRAME_DELAY_MS = 200L
         private const val NAV_FRAME_DELAY_MS = 480L
         private const val BACK_COOLDOWN_MS = 1200L
@@ -110,8 +108,8 @@ Important rules:
         private set
     @Volatile private var lastFrameW = 0
     @Volatile private var lastFrameH = 0
-    @Volatile private var lastFrameSentAt = 0L
-    @Volatile private var lastFrameHash = 0L
+    private val capturePolicy = CapturePolicy()
+    private val power by lazy { owner.getSystemService(android.os.PowerManager::class.java) }
     @Volatile private var forceNextFrameAt = 0L
     @Volatile private var lastBackAt = 0L
     @Volatile private var lastHomeAt = 0L
@@ -265,8 +263,10 @@ Important rules:
         json.optJSONObject("serverContent")?.let { content ->
             if (content.optBoolean("interrupted", false)) {
                 flushAudioOutput()
+                idleSignal()
                 captionBuffer.setLength(0)
             }
+            if (content.has("inputTranscription") && !playbackStarted) signal(DotState.THINKING)
             if (owner.studio.getBoolean("remember", false) && !owner.studio.getBoolean("private",false)) {
                 recentInput.append(content.optJSONObject("inputTranscription")?.optString("text").orEmpty())
                 if (content.optBoolean("turnComplete") && recentInput.isNotBlank()) {
@@ -299,6 +299,7 @@ Important rules:
                 }
             }
             if (content.optBoolean("turnComplete", false) || content.optBoolean("generationComplete", false)) {
+                if (!playbackStarted && queuedBytes.get() == 0) idleSignal()
                 synchronized(audioLock) {
                     turnEnded = true
                     audioLock.notifyAll()
@@ -308,6 +309,7 @@ Important rules:
         }
 
         json.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
+            signal(DotState.WORKING)
             handleToolCalls(calls)
         }
     }
@@ -321,6 +323,12 @@ Important rules:
             executeToolCall(id, name, args)
         }
     }
+
+    private fun signal(state: DotState) {
+        main.post { if (!closed) owner.signal(state) }
+    }
+
+    private fun idleSignal() = signal(if (micEnabled) DotState.LISTENING else DotState.MUTED)
 
     private val recentInput = StringBuilder()
 
@@ -952,12 +960,12 @@ Important rules:
     }
 
     private fun scheduleQuickFrame(delayMs: Long = ACTION_FRAME_DELAY_MS) {
-        lastFrameHash = 0L
         forceNextFrameAt = SystemClock.elapsedRealtime() + delayMs
     }
 
     private fun sendToolResponse(id: String, name: String, ok: Boolean, detail: String) {
         if (closed) return
+        signal(if (ok) DotState.SUCCESS else DotState.ERROR)
         val response = JSONObject().put(
             "toolResponse",
             JSONObject().put(
@@ -1098,6 +1106,7 @@ Important rules:
                                     audioTrack?.flush()
                                 }
                                 playbackStarted = false
+                                idleSignal()
                                 turnEnded = false
                             }
                             audioLock.wait(250L)
@@ -1109,6 +1118,7 @@ Important rules:
                         if (!playbackStarted && chunk != null) {
                             runCatching { audioTrack?.play() }
                             playbackStarted = true
+                            signal(DotState.SPEAKING)
                         }
                     }
                     if (chunk != null && myEpoch == audioEpoch && !closed) {
@@ -1159,6 +1169,7 @@ Important rules:
     fun setRecording(enabled: Boolean, applied: () -> Unit) {
         if (closed || (enabled && owner.muted != false)) return
         micEnabled = enabled
+        if (!playbackStarted) idleSignal()
         if (enabled) {
             // Duck background Reels/YouTube/music so DOT hears the user clearly.
             requestDuckFocus()
@@ -1248,19 +1259,10 @@ Important rules:
         createDisplay(size.first, size.second, handler)
     }
 
-    private fun quickHash(bytes: ByteArray): Long {
-        var h = 1125899906842597L
-        val step = maxOf(1, bytes.size / 128)
-        var i = 0
-        while (i < bytes.size) {
-            h = 31L * h + bytes[i]
-            i += step
-        }
-        return h xor bytes.size.toLong()
-    }
-
     private fun makeImageReader(w: Int, h: Int, handler: Handler): ImageReader {
         val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        var powerCheckAt = 0L
+        var saving = false
         reader.setOnImageAvailableListener({ ir ->
             val image = runCatching { ir.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
             try {
@@ -1268,7 +1270,12 @@ Important rules:
                 val epoch = owner.generation
                 val forced = forceNextFrameAt in 1..now
                 if (closed || !setupReady || epoch < 0) return@setOnImageAvailableListener
-                if (!forced && now - lastFrameSentAt < FRAME_INTERVAL_MS) return@setOnImageAvailableListener
+                if (now >= powerCheckAt) {
+                    saving = power?.isPowerSaveMode == true
+                    powerCheckAt = now + 5000
+                }
+                if (sendingFrame.get() || !capturePolicy.due(now, epoch, forced, saving))
+                    return@setOnImageAvailableListener
                 if (!sendingFrame.compareAndSet(false, true)) return@setOnImageAvailableListener
                 if (forced) forceNextFrameAt = 0L
                 val plane = image.planes[0]
@@ -1277,6 +1284,11 @@ Important rules:
                 val rowPadding = rowStride - pixelStride * image.width
                 val bitmapWidth = image.width + rowPadding / pixelStride
                 if (bitmapWidth <= 0 || image.height <= 0) {
+                    sendingFrame.set(false)
+                    return@setOnImageAvailableListener
+                }
+                val hash = capturePolicy.fingerprint(plane.buffer, image.width, image.height)
+                if (!capturePolicy.needsEncoding(hash, now, epoch, forced)) {
                     sendingFrame.set(false)
                     return@setOnImageAvailableListener
                 }
@@ -1297,15 +1309,9 @@ Important rules:
                 val frameH = cropped.height
                 if (cropped !== bitmap) cropped.recycle()
                 val jpeg = frameOut.toByteArray()
-                val hash = quickHash(jpeg)
-                if (!forced && hash == lastFrameHash && now - lastFrameSentAt < UNCHANGED_FRAME_KEEPALIVE_MS) {
-                    sendingFrame.set(false)
-                    return@setOnImageAvailableListener
-                }
-                lastFrameHash = hash
-                lastFrameSentAt = now
+                capturePolicy.encoded(hash, now, epoch)
                 main.post {
-                    if (!closed && owner.frame(epoch, now, frameW, frameH)) {
+                    if (!closed && epoch == owner.generation && owner.frame(epoch, now, frameW, frameH)) {
                         lastFrameW = frameW
                         lastFrameH = frameH
                         val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
@@ -1368,7 +1374,6 @@ Important rules:
                 imageReader = newReader
                 lastFrameW = 0
                 lastFrameH = 0
-                lastFrameHash = 0L
                 sendingFrame.set(false)
                 scheduleQuickFrame(300L)
                 // Delay closing the old reader slightly so any in-flight buffer finishes cleanly.

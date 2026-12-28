@@ -111,10 +111,13 @@ class SkydiveForeground : android.app.Service() {
         return START_NOT_STICKY
     }
 
+    internal fun signal(state: DotState) { if (active === this) controls?.signal(state) }
+
     fun connected(voice: Boolean) {
         if (active !== this) return
         main.removeCallbacks(deadline)
         controls?.connected(voice)
+        if (muted == true) signal(DotState.MUTED)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
         Log.i("DOT", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
