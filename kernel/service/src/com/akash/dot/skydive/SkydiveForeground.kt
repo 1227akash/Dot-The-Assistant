@@ -152,6 +152,17 @@ class SkydiveForeground : android.app.Service() {
 
     internal fun screenBounds(): Rect? = if (::screen.isInitialized) Rect(screen) else null
 
+    internal fun pointOnly(x: Int, y: Int, label: String): Boolean {
+        if (active !== this) return false
+        val before = generation
+        observe()
+        val layer = controls ?: return false
+        if (target == null || generation != before || !screen.contains(x,y)) return false
+        layer.point(x.toFloat(), y.toFloat(), false)
+        layer.announce("Tap · " + label.take(60))
+        return true
+    }
+
     internal fun tapExactScreen(x: Int, y: Int, longPress: Boolean, done: (Boolean) -> Unit) {
         if (active !== this) return done(false)
         observe()

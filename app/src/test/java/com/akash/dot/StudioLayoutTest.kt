@@ -70,6 +70,24 @@ class StudioLayoutTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun dailyScheduleCanBeCancelledAndPrivateSkipsDelivery() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val whenToRun = java.time.LocalTime.of(7,30)
+        app.studio.edit().putBoolean("private",true).apply()
+        DailyRoutine.schedule(app,"Study",whenToRun)
+        assertEquals("07:30",app.studio.getString("daily_Study",null))
+        DailyRoutine().onReceive(app,android.content.Intent("com.akash.dot.DAILY").putExtra("routine","Study"))
+        assertTrue(app.getSystemService(android.app.NotificationManager::class.java)!!.activeNotifications.isEmpty())
+        DailyRoutine.schedule(app,"Study",null)
+        assertFalse(app.studio.contains("daily_Study"))
+    }
+
+    @Test fun developerModeRespectsPrivateMode() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        app.studio.edit().putBoolean("private",true).apply()
+        assertTrue(Developer.check(app,"commits","1227akash/Dot-The-Assistant").startsWith("Private mode"))
+        assertTrue(app.briefing().isNotBlank())
+    }
     @Test fun everyPanelFitsSmallPhone() = checkWidth(320)
     @Test fun widePhone() = checkWidth(640)
     private fun checkWidth(width: Int) {

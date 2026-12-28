@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.5.0 · source preview · version code 17
+
+This update combines the following work in one Android build. The intermediate versions below group changes by milestone. No tags or release assets have been published for these milestones.
+
+| Milestone | Where to try it |
+| --- | --- |
+| 2.8 | Quick Commands understands sequences. Routines can run a reviewed plan and schedule daily reminders. A single media-volume step can be authorised in advance. |
+| 2.9 | Notes & Memory supports encrypted facts and JSON export. Ask offline uses local answers and optional Gemini Nano on compatible hardware. |
+| 3.0 | Studio adds gradient cards, a local briefing, speech input levels, voice, language, speed, cursor size and reduced motion. Live shows activity states and avoids encoding unchanged screens. |
+| 3.1 | Laptop Remote adds the paired Windows Bluetooth companion, including voice commands with confirmation. |
+| 3.2 | Routines adds Teach Mode for recording individual Quick Commands. Screen Tutor highlights targets while the user acts. |
+| 3.5 | Usage & Limits adds Developer Mode and local error hints. Privacy & Security adds protective controls and a daily briefing preference. |
+
+See [the 3.5 guide](docs/TESTING-3.5.md) for the scope, verification steps and signing information.
+
+## 2.6.0 · published baseline · version code 16
+
+Direct calling, speaker and volume controls, simplified Studio, protected-app checks and verified APK downloads. Notification listener access was removed.
+
 ## 2.5.0 · Dot Studio · version code 14
 
 Open **••• → Dot Studio** when Live is stopped, or **Dot Studio · Offline tools** on the API key screen. These milestones describe the source changes included in one update. They are not six separate signed APK releases.

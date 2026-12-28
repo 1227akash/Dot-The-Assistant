@@ -162,10 +162,10 @@ internal fun Activity.runLocal(raw: String, batch: Boolean = false, next: () -> 
             ?: return "Contact '$target' not found"
         val cleaned = match.phone.replace(Regex("[^+0-9*#]"), "")
         if (cleaned.isEmpty()) return "No valid phone number for ${match.name}"
-        val direct = !batch && checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val direct = !batch && !studio.getBoolean("protective",false) && checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
         startActivity(Intent(action, Uri.parse("tel:$cleaned")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        if (batch) return "Review number in dialer · " + match.name
+        if (batch || studio.getBoolean("protective",false)) return "Review number in dialer · " + match.name
         return if (direct) "Calling ${match.name}…" else "Opened dialer for ${match.name} (allow Direct Calling for instant dial)"
     }
     val minutes = LocalCommands.minutes(text)
@@ -243,7 +243,10 @@ class WakeService : Service(), RecognitionListener {
         runCatching {
             speech?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true))
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true).apply {
+                    val lang = studio.getString("locale",null)
+                    if (lang != null && lang in VoiceStyle.languages.drop(1)) putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
+                })
         }.onFailure { stopSelf() }
     }
     private fun retry() {
@@ -294,7 +297,7 @@ class WakeService : Service(), RecognitionListener {
     override fun onBeginningOfSpeech() {}
     override fun onEndOfSpeech() {}
     override fun onBufferReceived(data: ByteArray?) {}
-    override fun onRmsChanged(level: Float) {}
+    override fun onRmsChanged(level: Float) { StudioActivity.visible?.amplitude(level) }
     override fun onPartialResults(data: Bundle?) {}
     override fun onEvent(type: Int,data: Bundle?) {}
 }

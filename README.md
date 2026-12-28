@@ -14,17 +14,21 @@ Dot helps you use your Android phone by voice. Ask it to open an app, find a cha
 
 See voice calling, call volume, App Lock and Private Mode. The film has English narration, Hindi on-screen text and optional English captions on the website.
 
-## In development on main
+## 3.5.0 · source preview on main
 
-These changes are source-only. The download links above still point to the published release.
+The download links above still point to the published release. For the new source, see the [build and device checklist](docs/TESTING-3.5.md) and [Windows companion](desktop/README.md).
 
-- **Quick Commands** accepts typed or dictated sequences like `volume 40% phir timer 10`. Separate steps with `then`, `phir`, `फिर` or a semicolon. Put notes last because all remaining words become note text. Review before starting. Routines also supports Run all, Pause, Resume and Cancel. Calls in a plan open the dialer. When a step opens another app, return to Dot to continue. Weather opens a web search.
+- **Routines** adds daily scheduling and Teach Mode. Save approved steps as a named lesson and replay it with `run focus`.
+- **Quick Commands** adds a read-only Screen Tutor switch, voice selection and cursor controls. **Privacy & Security** includes Protective Assistant and briefing preferences.
+- **Usage & Limits** includes public GitHub checks, deployment reachability and offline troubleshooting hints.
+
+- **Quick Commands** accepts typed or dictated sequences like `volume 40% phir timer 10`. Separate steps with `then`, `phir`, `फिर` or a semicolon. Put notes last because all remaining words become note text. Review before starting. The Routines panel also supports Run all, Pause, Resume and Cancel. Calls in a plan open the dialer. When a step opens another app, return to Dot to continue. Weather opens a web search.
 - **Notes & Memory** stores up to 100 encrypted, searchable facts separately from your profile. Tap a search result to edit it. Try `recall laptop` in Quick Commands. Facts are excluded from automatic cloud personalization.
 - **Ask offline** answers time, date, battery, arithmetic and recall queries locally. For general text questions, use **Prepare Gemini Nano** on a supported device. The initial model download may require Wi-Fi and storage. There is no automatic cloud fallback.
 - **Live screen sharing** checks for duplicate frames before JPEG encoding, slows checks on static screens and in Android Battery Saver, and refreshes after actions.
 - **Live cursor** shows a blue listening ring, purple thinking arc, teal playback bars, amber progress, green check, red error or gray mute indicator. Motion settles between state changes.
 
-## Dot Studio (`v2.6.0`)
+## Published Dot Studio (`v2.6.0`)
 
 Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Simplified into 7 easy-to-understand panels: **Privacy & Security**, **AI & Vision**, **Quick Commands**, **Routines**, **Notes & Memory**, **Usage & Limits**, and **Laptop Remote**. Start with local commands like `call Aman`, `speaker on`, `volume 50%`, `timer 10`, or `note Buy milk`. See the [changelog](CHANGELOG.md) for details.
 

@@ -82,6 +82,17 @@ class StudioActivity : ComponentActivity() {
         }
     })
     private fun menuCard(title: String, subtitle: String, action: () -> Unit) = button("$title\n$subtitle", action).apply {
+        val accent = config.logoColor.accentHex
+        val start = androidx.core.graphics.ColorUtils.blendARGB(themeCard(),accent,.10f)
+        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(
+            androidx.core.graphics.ColorUtils.setAlphaComponent(accent,48)),
+            GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(start,themeCard())).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1),androidx.core.graphics.ColorUtils.blendARGB(themeStroke(),accent,.28f))
+            },null)
+        setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_media_play,0)
+        compoundDrawableTintList = android.content.res.ColorStateList.valueOf(accent)
+        compoundDrawablePadding = dp(8)
         val span = android.text.SpannableString("$title\n$subtitle")
         span.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, title.length, 0)
         span.setSpan(android.text.style.RelativeSizeSpan(1.06f), 0, title.length, 0)
@@ -137,8 +148,10 @@ class StudioActivity : ComponentActivity() {
 
     private fun show(page: String) {
         plan?.close()
+        devJob?.cancel()
         offlineJob?.cancel()
-        if (section == "Quick Commands" && page != section) stopService(Intent(this, WakeService::class.java))
+        if (section in listOf("Quick Commands","Laptop Remote") && page != section) stopService(Intent(this, WakeService::class.java))
+        desktop?.close(); desktop = null
         remote?.close(); remote = null
         if (page != "Quick Commands") listeningEnded()
         if (page != "AI & Vision") { picture = null; preview = null }
@@ -163,14 +176,17 @@ class StudioActivity : ComponentActivity() {
         when (page) {
             "" -> {
                 val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrDefault("")
-                label("Simple controls by Akash Tiwari · v$ver", 13f, fgMuted)
+                label("v$ver   /   " + if (studio.getBoolean("private",false)) "Private mode" else "Ready · Local commands available",13f,fgMuted)
+                val hour = java.time.LocalTime.now().hour
+                label(when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" },21f,bold = true)
+                if (studio.getBoolean("brief",true)) label(briefing(),14f,fgMuted)
                 menuCard("Privacy & Security", "App lock, private mode, stop mic & permissions") { show("Privacy & Security") }
                 menuCard("AI & Vision", "Choose AI provider, API key & ask about a photo") { show("AI & Vision") }
-                menuCard("Quick Commands", "Call, speaker, volume, timer, torch & math offline") { show("Quick Commands") }
-                menuCard("Routines", "One-tap daily shortcuts like Morning or Night") { show("Routines") }
+                menuCard("Quick Commands", "Offline AI, Screen Tutor, voice and motion") { show("Quick Commands") }
+                menuCard("Routines", "Teach Mode, schedules and step-by-step plans") { show("Routines") }
                 menuCard("Notes & Memory", "Save personal notes safely on this phone") { show("Notes & Memory") }
-                menuCard("Usage & Limits", "Track cloud calls, data & set daily limit") { show("Usage & Limits") }
-                menuCard("Laptop Remote", "Control laptop music & volume via Bluetooth") { show("Laptop Remote") }
+                menuCard("Usage & Limits", "Developer Mode, diagnostics and daily limits") { show("Usage & Limits") }
+                menuCard("Laptop Remote", "Windows Companion & Bluetooth media controls") { show("Laptop Remote") }
             }
             "Laptop Remote" -> connect()
             "Privacy & Security" -> privacy()
@@ -182,6 +198,13 @@ class StudioActivity : ComponentActivity() {
         }
         panel.alpha = 0f
         panel.animate().alpha(1f).setDuration(160).start()
+    }
+
+    private val exportFacts = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            val data = org.json.JSONObject(Facts(this).search("").toMap()).toString(2)
+            checkNotNull(contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(data) }
+        }.onSuccess { toast("Facts exported") }.onFailure { toast("Export failed") }
     }
 
     private fun memory() {
@@ -219,6 +242,12 @@ class StudioActivity : ComponentActivity() {
             facts.save(key, data)
             results.removeAllViews()
             toast("Saved on device")
+        }
+        button("Export facts") {
+            AlertDialog.Builder(this).setTitle("Save an unencrypted JSON copy?")
+                .setMessage("Only your named facts are included. Choose a private folder.")
+                .setPositiveButton("Choose location") { _, _ -> exportFacts.launch("Dot-facts.json") }
+                .setNegativeButton("Cancel",null).show()
         }
         button("Delete fact") {
             val key = name.text.toString().trim().lowercase()
@@ -268,6 +297,10 @@ class StudioActivity : ComponentActivity() {
         gate.enter { if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) unlocked() }
     }
     override fun onStop() {
+        if (studio.getBoolean("lock",false)) plan?.close()
+        devJob?.cancel()
+        if (section == "Laptop Remote") stopService(Intent(this,WakeService::class.java))
+        desktop?.close(); desktop = null
         remote?.close(); remote = null
         gate.leave()
         super.onStop()
@@ -278,6 +311,11 @@ class StudioActivity : ComponentActivity() {
     }
     private fun unlocked() {
         visible = this
+        intent.getStringExtra("routine")?.let {
+            intent.removeExtra("routine")
+            selectedRoutine = it
+            show("Routines")
+        }
         intent.getStringExtra("heard")?.let { intent.removeExtra("heard"); heard(it) }
     }
     override fun onPause() {
@@ -288,12 +326,21 @@ class StudioActivity : ComponentActivity() {
     override fun onDestroy() {
         plan?.close()
         offlineJob?.cancel()
+        desktop?.close(); desktop = null
         remote?.close(); remote = null
         super.onDestroy()
     }
 
     private var transcript = ""
     internal fun heard(text: String) {
+        if (section == "Laptop Remote") {
+            val command = DesktopLink.resolve(text) ?: return toast("Unknown PC command")
+            val title = DesktopLink.commands.entries.first { it.value == command }.key
+            AlertDialog.Builder(this).setTitle("Send to Windows?").setMessage(title)
+                .setPositiveButton("Send") { _, _ -> desktop?.send(command) }
+                .setNegativeButton("Cancel",null).show()
+            return
+        }
         transcript = text
         show("Quick Commands")
         if (text.isEmpty()) toast("Ready for a command")
@@ -301,6 +348,10 @@ class StudioActivity : ComponentActivity() {
 
     private fun offline() {
         label("Runs straight on your phone without internet:\n• call Aman / Aman ko call karo\n• speaker on / speaker off\n• volume up / down / 50% / mute\n• 24 × 8, timer 10, alarm, torch on/off\n• open Maps, note Buy milk", 13.5f, fgMuted)
+        if (teaching) button("Recording lesson · finish & review") {
+            teaching = false
+            show("Routines")
+        }
         val input = field("Type a command", transcript)
         val result = label("", 15f, config.logoColor.accentHex, bold = true)
         val listening = add(DotOrb(this))
@@ -309,16 +360,41 @@ class StudioActivity : ComponentActivity() {
         button("Run command") {
             offlineJob?.cancel()
             val command = input.text.toString().trim()
+            if (command.lowercase() in listOf("briefing","daily briefing","आज की जानकारी")) { result.text = briefing(); return@button }
+            if (command.startsWith("run ",true)) {
+                val steps = lessons().read(command.drop(4))
+                if (steps.isEmpty()) toast("Unknown lesson") else previewPlan(steps)
+                return@button
+            }
+            Recall.remember(command)?.let { (key, data) ->
+                AlertDialog.Builder(this).setTitle("Save or replace this fact?")
+                    .setMessage("$key · $data").setNegativeButton("Cancel",null)
+                    .setPositiveButton("Save") { _, _ ->
+                        result.text = runCatching { Facts(this).save(key,data); "Saved locally" }
+                            .getOrDefault("Could not save. Check memory capacity.")
+                    }.show()
+                return@button
+            }
             val routine = listOf("Good morning", "Driving", "Study", "Good night", "Busy").firstOrNull { command.equals(it, true) }
             if (routine != null) {
                 selectedRoutine = routine
                 show("Routines")
             } else {
                 val steps = CommandPlan.parse(command)
-                if (steps.size > 1) previewPlan(steps) else result.text = runLocal(command)
+                if (steps.size > 1) previewPlan(steps) else {
+                    if (teaching && (demonstration.size >= 12 || command.length > 300 || command.isBlank()))
+                        return@button toast("Review your lesson. Use 1–12 steps, 300 characters each.")
+                    if (teaching && com.akash.dot.skydive.GuidePolicy.sensitive(command))
+                        return@button toast("Sensitive commands cannot be recorded")
+                    result.text = runLocal(command)
+                    if (teaching) {
+                        demonstration.add(command)
+                        result.append("\nLesson · step " + demonstration.size)
+                    }
+                }
             }
         }
-        label("Chain commands with then, phir or फिर. Try volume 40% then timer 10. Use recall laptop to find a saved fact.", 13.5f, fgMuted)
+        label("Chain commands with then, phir or फिर. Try volume 40% then timer 10. Try remember laptop = Windows 11 and ask Mera laptop kya hai?", 13.5f, fgMuted)
         fun askLocal(prompt: String?) {
             offlineJob?.cancel()
             result.text = "Checking this phone…"
@@ -349,6 +425,23 @@ class StudioActivity : ComponentActivity() {
             startActivity(Intent(AlarmClock.ACTION_SET_ALARM)
                 .putExtra(AlarmClock.EXTRA_MESSAGE, input.text.toString().take(120)))
         }
+        toggle("guide","Screen Tutor · point and explain only")
+        label("For the next Live session. Ask where to tap. You control each step.",13f,fgMuted)
+        label("Voice & motion",18f,bold = true)
+        choose("Dictation language",VoiceStyle.languages,studio.getString("locale","Device default")!!) {
+            studio.edit().putString("locale",it).apply()
+        }
+        choose("Live voice",VoiceStyle.voices,studio.getString("voice","Puck")!!) { studio.edit().putString("voice",it).apply() }
+        choose("Playback speed",VoiceStyle.speeds,studio.getFloat("speed",1f).toString()) { studio.edit().putFloat("speed",it.toFloat()).apply() }
+        choose("Style",listOf("Concise","Tutor","Companion","Translator"),studio.getString("mode","Concise")!!) {
+            studio.edit().putString("mode",it).apply()
+        }
+        choose("Cursor size",listOf("0.85","1.0","1.25"),studio.getFloat("size",1f).toString()) {
+            studio.edit().putFloat("size",it.toFloat()).apply()
+        }
+        toggle("tint","Match cursor to app colour")
+        toggle("still","Reduce motion")
+        label("Voice and cursor changes apply next session.",13f,fgMuted)
         label("Voice wake word", 14f, fgInk, bold = true)
         val phrase = field("Wake word (e.g. Hey Dot)", studio.getString("phrase", "Hey Dot")!!)
         toggle("eco", "Battery saver (auto-stop after 1 min)", defaultValue = true)
@@ -374,9 +467,57 @@ class StudioActivity : ComponentActivity() {
     }
 
     private var voiceOrb: DotOrb? = null
+    internal fun amplitude(rms: Float) { voiceOrb?.level = VoiceStyle.level(rms) }
     internal fun listeningEnded() { voiceOrb?.visibility = View.GONE; voiceOrb = null }
     private var nextQuestion = ""
     private var selectedRoutine = "Good morning"
+
+    private val lessonVault by lazy { GeminiConfig(this,"local_lessons") }
+    private fun lessons() = Lessons(lessonVault.apiKey().also { check(it != null || !lessonVault.hasKey) })
+    private val demonstration = mutableListOf<String>()
+    private var teaching = false
+    private fun teach() {
+        label("Teach Mode",18f,bold = true)
+        label("Teach by running Quick Commands. Only commands you run here are collected. No background taps, screen images or passwords are needed.",13f,fgMuted)
+        val title = field("Name · e.g. focus")
+        val lines = field("One step per line",demonstration.joinToString("\n"))
+        button(if (teaching) "Finish recording" else "Start a new demonstration") {
+            if (!teaching) demonstration.clear()
+            teaching = !teaching
+            show(if (teaching) "Quick Commands" else "Routines")
+        }
+        button("Save lesson") {
+            val steps = lines.text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val name = title.text.toString()
+            runCatching { lessonVault.saveKey(lessons().save(name,steps)) }.onFailure {
+                return@button toast("Use a name and 1–12 steps of up to 300 characters. Limit 20 lessons.")
+            }
+            teaching = false
+            demonstration.clear()
+            show("Routines")
+        }
+        button("Load or replay lesson") {
+            val book = lessons()
+            if (book.names.isEmpty()) return@button toast("No saved lessons yet")
+            AlertDialog.Builder(this).setTitle("Pick a lesson").setItems(book.names.toTypedArray()) { _, i ->
+                val name = book.names[i]
+                title.setText(name)
+                lines.setText(book.read(name).joinToString("\n"))
+            }.show()
+        }
+        button("Review & replay") { previewPlan(lines.text.lines().filter { it.isNotBlank() }) }
+        button("Delete lesson") {
+            val key = title.text.toString()
+            AlertDialog.Builder(this).setTitle("Delete $key?").setNegativeButton("Cancel",null)
+                .setPositiveButton("Delete") { _, _ ->
+                    runCatching { lessonVault.saveKey(lessons().delete(key)) }.onSuccess {
+                        title.setText("")
+                        lines.setText("")
+                    }.onFailure { toast("Could not delete lesson") }
+                }.show()
+        }
+        label("Say or type run focus in Quick Commands to review a saved lesson.",13f,fgMuted)
+    }
 
     private fun routines() {
         label("Review and run the whole routine or tap an individual step.", 13.5f, fgMuted)
@@ -415,8 +556,42 @@ class StudioActivity : ComponentActivity() {
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
+        val status = label("", 14f, fgMuted)
+        fun scheduleStatus() {
+            val time = studio.getString("daily_$current", null)
+            status.text = if (time == null) "Daily schedule off" else "Daily around $time · " +
+                if (studio.getBoolean("auto_$current",false)) "automatic media volume" else "tap notification to review"
+        }
+        button("Schedule daily") {
+            if (!getSystemService(NotificationManager::class.java)!!.areNotificationsEnabled()) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 74)
+                return@button toast("Enable notifications and tap Schedule again")
+            }
+            val raw = editor.text.toString().trim()
+            if (raw.isBlank() || raw.lines().size > 12) return@button toast("Enter 1–12 steps")
+            val level = DailyRoutine.volume(raw)
+            TimePickerDialog(this, { _, h, m ->
+                val at = java.time.LocalTime.of(h,m)
+                AlertDialog.Builder(this).setTitle("$current · daily around $at")
+                    .setMessage(if (level != null) "Automatically set media volume to $level%? This also runs when locked."
+                        else "Save this routine and notify you to review its steps. Android may delay delivery.")
+                    .setPositiveButton("Schedule") { _, _ ->
+                        runCatching {
+                            GeminiConfig(this,"local_routine_$current").saveKey(raw)
+                            DailyRoutine.schedule(this,current,at,level != null)
+                            scheduleStatus()
+                        }.onFailure { toast("Could not schedule routine") }
+                    }.setNegativeButton("Cancel",null).show()
+            },8,0,true).show()
+        }
+        button("Cancel daily schedule") {
+            DailyRoutine.schedule(this,current,null)
+            scheduleStatus()
+        }
+        label("For automatic volume use one step like media volume 30%. Other plans require review. Private mode skips delivery.",13f,fgMuted)
         fun select(name: String) {
             current = name
+            scheduleStatus()
             selectedRoutine = name
             editor.setText(GeminiConfig(this, "local_routine_" + name).apiKey() ?: templates[name])
             refresh()
@@ -424,10 +599,13 @@ class StudioActivity : ComponentActivity() {
         choose("Routine", templates.keys.toList(), current) { select(it) }
         button("Save routine") {
             if (editor.text.isBlank() || editor.text.lines().size > 12) return@button toast("Enter 1–12 steps")
+            if (studio.getBoolean("auto_$current", false)) DailyRoutine.schedule(this,current,null)
+            scheduleStatus()
             GeminiConfig(this, "local_routine_" + current).saveKey(editor.text.toString())
             refresh()
         }
         select(current)
+        teach()
     }
 
     private var picture: Bitmap? = null
@@ -526,7 +704,36 @@ class StudioActivity : ComponentActivity() {
         }
     }
 
+    private var devJob: Job? = null
+    private fun developer() {
+        label("Developer Mode",19f,bold = true)
+        label("Checks run on request. Only the public repository name or the deployment host goes online.",13f,fgMuted)
+        val input = field("owner/repo","1227akash/Dot-The-Assistant")
+        val status = label("Ready",14f,fgMuted)
+        fun check(key: String, raw: String) {
+            devJob?.cancel()
+            status.text = "Checking…"
+            devJob = CoroutineScope(Dispatchers.Main).launch {
+                status.text = try {
+                    withContext(Dispatchers.IO) { Developer.check(this@StudioActivity,key,raw) }
+                } catch (e: CancellationException) { throw e }
+                catch (_: IllegalArgumentException) { "Check the repository name or service host." }
+                catch (_: Exception) { "Could not complete check. Verify the connection and try again." }
+            }
+        }
+        button("Latest commits") { check("commits",input.text.toString()) }
+        button("Open pull requests") { check("pulls",input.text.toString()) }
+        button("Latest GitHub Actions run") { check("runs",input.text.toString()) }
+        val site = field("project.vercel.app or service.onrender.com")
+        button("Check public deployment · HTTP status") { check("health",site.text.toString()) }
+        label("Tech Mode · offline diagnostics",18f,bold = true)
+        val log = field("Paste an error without passwords or keys")
+        val insight = label("",14f,fgMuted)
+        button("Explain error locally") { insight.text = Developer.diagnose(log.text.toString()) }
+    }
+
     private fun usage() {
+        developer()
         label(Usage(this).report(), 20f, bold = true)
         label("Counts Live sessions and AI questions (including failed attempts). Cost is only an estimate.", 13f, fgMuted)
         val limit = field("Daily limit (0 = unlimited)", studio.getInt("limit", 0).toString())
@@ -547,6 +754,9 @@ class StudioActivity : ComponentActivity() {
             getSystemService(NotificationManager::class.java)?.cancel(46)
         }
         button("Stop Dot right now") { stop(); toast("Mic & Live stopped") }
+        toggle("protective","Protective Assistant · restrict risky Live actions")
+        label("Blocks direct Live calls, coordinate taps, sensitive labels, sharing and deletion. Screen Tutor is stricter and prevents all Live control actions.",13f,fgMuted)
+        toggle("brief","Show local daily briefing")
         val locked = studio.getBoolean("lock", false)
         button(if (locked) "App lock: ON (tap to turn off)" else "App lock: OFF (fingerprint / PIN)") {
             if (!locked && getSystemService(KeyguardManager::class.java)?.isDeviceSecure != true)
@@ -587,6 +797,7 @@ class StudioActivity : ComponentActivity() {
         button("Clear activity") { studio.edit().remove("history").apply(); show(section) }
     }
 
+    private var desktop: DesktopLink? = null
     private var remote: DotConnect? = null
     private fun connect() {
         label("Use Dot as a wireless media remote for your paired laptop (Bluetooth).", 13.5f, fgMuted)
@@ -610,6 +821,48 @@ class StudioActivity : ComponentActivity() {
         }
         MediaKeys.names.forEachIndexed { i, title -> button(title) { remote?.press(i) ?: toast("Connect a laptop first") } }
         button("Disconnect") { remote?.close() }
+        label("Windows Companion",19f,bold = true)
+        label("Pair first. Choose the PC below, then start Dot Desktop on Windows. Keep this page open.",13f,fgMuted)
+        val pcStatus = label("Not connected",14f,fgMuted)
+        button("Connect Windows Companion") {
+            val permission = android.Manifest.permission.BLUETOOTH_CONNECT
+            if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(permission),71)
+                return@button
+            }
+            val devices = DotConnect(this) {}.paired()
+            if (devices.isEmpty()) return@button toast("Pair a Windows laptop first")
+            AlertDialog.Builder(this).setTitle("Allow one paired PC")
+                .setItems(devices.map { it.name + " · " + it.address.takeLast(5) }.toTypedArray()) { _, i ->
+                    desktop?.close()
+                    desktop = DesktopLink(this) { pcStatus.text = it }
+                    runCatching { desktop?.listen(devices[i]) }.onFailure { pcStatus.text = "Bluetooth not available" }
+                }.show()
+        }
+        button("Speak a Windows command") {
+            if (desktop == null) return@button toast("Connect Windows first")
+            if (studio.getBoolean("private",false) || SkydiveForeground.active != null)
+                return@button toast("Stop Live and turn off Private mode first")
+            if (!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+                return@button toast("Install an on-device speech pack")
+            val needs = arrayOf("android.permission.RECORD_AUDIO","android.permission.POST_NOTIFICATIONS")
+            if (needs.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+                requestPermissions(needs,72)
+                return@button toast("Allow microphone and notifications and try again")
+            }
+            startForegroundService(Intent(this,WakeService::class.java).setAction("once"))
+            toast("Listening · try Next slide")
+        }
+        DesktopLink.commands.forEach { (name, command) ->
+            button(name) {
+                val link = desktop ?: return@button toast("Connect Windows Companion first")
+                if (command == "lock") AlertDialog.Builder(this).setTitle("Lock this laptop?")
+                    .setPositiveButton("Lock") { _, _ -> link.send(command) }.setNegativeButton("Cancel",null).show()
+                else link.send(command)
+            }
+        }
+        button("Disconnect Windows") { desktop?.close(); desktop = null; pcStatus.text = "Disconnected" }
+
     }
 }
 
@@ -624,6 +877,8 @@ internal class DotOrb(context: Context) : View(context) {
         val r = minOf(w, h) * .33f
         if (r > 0) lighting = RadialGradient(-r * .36f, -r * .45f, r * 1.55f, colors, null, Shader.TileMode.CLAMP)
     }
+    var level = 0f
+        set(value) { field = value; invalidate() }
     private var index = 0
     fun thinking() { index = 1; invalidate() }
     override fun onDraw(canvas: Canvas) {
@@ -633,6 +888,14 @@ internal class DotOrb(context: Context) : View(context) {
         val t = SystemClock.uptimeMillis() / 260.0
         val wave = kotlin.math.sin(t).toFloat()
         canvas.translate(width * .5f, height * .43f)
+        if (index == 0) {
+            brush.color = colors[1]
+            for (side in sides) for (bar in 0..5) {
+                val x = side * r * (1.26f + bar * .18f)
+                val h = r * (.055f + level * (.62f - bar * .08f))
+                canvas.drawRoundRect(x-r*.045f,-h,x+r*.045f,h,r*.045f,r*.045f,brush)
+            }
+        }
         brush.shader = lighting
         canvas.drawCircle(0f, 0f, r * (1 + wave * .04f), brush)
         brush.shader = null
@@ -644,6 +907,6 @@ internal class DotOrb(context: Context) : View(context) {
         brush.textAlign = Paint.Align.CENTER
         brush.textSize = r * .28f
         canvas.drawText(states[index], 0f, r * 1.55f, brush)
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(50)
+        if (!context.studio.getBoolean("still",false) && android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(50)
     }
 }

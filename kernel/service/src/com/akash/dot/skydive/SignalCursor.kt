@@ -3,7 +3,7 @@ package com.akash.dot.skydive
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.widget.ImageView
+import androidx.appcompat.widget.AppCompatImageView
 import kotlin.math.sin
 
 internal enum class DotState(val color: Long) {
@@ -13,7 +13,7 @@ internal enum class DotState(val color: Long) {
 }
 
 /** Draw the status badge inside the existing pointer, preserving its hotspot. */
-internal class SignalCursor(context: Context) : ImageView(context) {
+internal class SignalCursor(context: Context) : AppCompatImageView(context) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private var state = DotState.CONNECTING
     var phase = 0f

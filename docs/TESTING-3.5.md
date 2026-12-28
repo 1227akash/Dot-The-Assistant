@@ -1,0 +1,41 @@
+# Dot 3.5.0 · build and device checks
+
+Open **Dot Studio** from the three-dot menu outside Live. Quick Commands works without a cloud key. Live sessions still require a Gemini key, shared screen and microphone. Use a test account and sample data for UI testing.
+
+## Check each feature
+
+| Area | Try this | Expected outcome |
+| --- | --- | --- |
+| Quick Commands | Enter `time phir 24 × 8 फिर timer 10`. Review, pause after the first step, then resume. | The second answer is 192. The timer opens the system clock. Cancel discards pending steps. |
+| Routines | Choose Custom, enter `media volume 25%` and schedule it a few minutes ahead. Check the confirmation, then cancel when finished. | Android may defer the alarm. It adjusts only media volume, including while locked. Other routines send a review notification. Private mode skips that day's run. Editing and saving an automatic routine cancels its schedule. |
+| Notes & Memory | Run `remember laptop = Windows 11`, confirm and ask `Mera laptop kya hai?`. Edit, export, then delete it. | Recall works offline. The export contains named facts only and is unencrypted. Store it privately. |
+| Offline AI | Try `battery` in airplane mode. On supported hardware prepare Nano with Wi-Fi, then try a short general question offline. | Device commands work independently of the model. No automatic cloud fallback. |
+| Voice & motion | Pick Hindi dictation and an installed speech pack. Use Speak once. Change voice and speed, then start Live. | Input bars follow microphone levels when the recognizer reports them. The cursor reflects microphone, playback and tool states. Reduced motion disables idle rocking. |
+| Laptop Remote | Follow [the companion instructions](../desktop/README.md). Try Speak a Windows command → Next slide. | Review the command on Android. PowerPoint or Impress should be focused on the PC. Switching apps disconnects the link. |
+| Teach Mode | Routines → Start a new demonstration. Run `time` then `battery` individually. Finish, name it `focus`, save and run `run focus`. | Review both steps before replay. Teaching records commands, not arbitrary gestures or background activity. Limit 20 lessons, 12 steps each. |
+| Screen Tutor | Quick Commands → Screen Tutor. Start a fresh Live session and ask where to tap. | Dot can describe, point and highlight. It should never inject a tap, swipe, key or text, open apps or call anyone in this mode. Screen content still goes to Gemini. |
+| Developer Mode | Usage & Limits → Latest commits, Open pull requests or Latest GitHub Actions run. Try a public project.vercel.app or service.onrender.com host. | The app reads public metadata on request. The HTTP check reports reachability, not the provider's private deployment state. Private mode blocks these checks. |
+| Tech Mode | Paste a sample NullPointerException into local diagnostics. | A rule-based troubleshooting hint appears without uploading the log. |
+| Protective Assistant | Enable it in Privacy & Security. Try a local contact call, then request a Live coordinate tap. | Local calls open the dialer. Live direct calls, raw coordinate taps and selected sensitive actions are blocked. Label matching cannot recognise every risky action. Use Screen Tutor for read-only guidance. |
+| Local briefing | Enter `briefing` or open Studio. | Date and battery, next Android alarm and daily cloud allowance appear when available. Battery below or equal to 20% adds an offline suggestion. |
+
+## Windows build
+
+Use JDK 21, Android platform 37.0, Build Tools 36.0.0 and the checked-in Gradle wrapper. Configure ANDROID_HOME and JAVA_HOME first. From the root in PowerShell run
+
+```powershell
+.\gradlew.bat testDebugUnitTest lintRelease assembleDebug assembleRelease
+Push-Location desktop
+py -3 -m unittest
+Pop-Location
+```
+
+An unsigned release APK is expected when DOT_KEYSTORE is unset. The debug APK uses a different app ID. Neither command publishes a release. Before distributing an update, use the original keystore via DOT_KEYSTORE, DOT_KEYSTORE_PASSWORD, DOT_KEY_ALIAS and DOT_KEY_PASSWORD outside Git. Never commit private keys, passwords, API keys or exported facts.
+
+Check the signed artifact using Android Build Tools, replacing the file name with the actual signed APK.
+
+```powershell
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --verbose --print-certs .\app\build\outputs\apk\release\app-release.apk
+```
+
+The published v2.6.0 certificate SHA-256 is `39f5500a5fbb6abb9812cb02a342a9589fcaeb51d5dc7dbc1031489e1412ca50`. Confirm matching signing identity and an in-place upgrade on a test device before distribution. Verify retained routines and notes. Generate the matching .apk.sha256 file for the updater if publishing later.

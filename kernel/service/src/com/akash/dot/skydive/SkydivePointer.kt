@@ -125,7 +125,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     }
 
     private fun animateStatus() {
-        if (context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) {
+        if (context.studio.getBoolean("still",false) || context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) {
             if (rocking.isStarted) stopIdle()
         } else if (!rocking.isStarted && ValueAnimator.areAnimatorsEnabled()) rocking.start()
     }

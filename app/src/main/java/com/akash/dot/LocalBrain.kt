@@ -59,6 +59,7 @@ internal class Facts(context: Context) {
 internal fun Context.localAnswer(raw: String): String? {
     val q = raw.trim().lowercase().trimEnd('?', '।').trim()
     LocalCommands.calculate(q)?.let { return it }
+    Recall.topic(q)?.let { return Recall.answer(it, Facts(this).search(it)) }
     return when {
         q in setOf("time", "what time is it", "time kya hai", "कितने बजे हैं", "समय") ->
             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
@@ -68,8 +69,6 @@ internal fun Context.localAnswer(raw: String): String? {
             val level = getSystemService(BatteryManager::class.java)?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             if (level != null && level in 0..100) "Battery $level%" else "Battery level unavailable"
         }
-        q.startsWith("recall ") || q.startsWith("याद ") -> Facts(this).search(q.substringAfter(' ').trim())
-            .take(5).joinToString("\n") { (key, value) -> "$key · $value" }.ifEmpty { "No matching memories" }
         else -> null
     }
 }
@@ -90,5 +89,26 @@ internal suspend fun nano(prompt: String?, progress: (String) -> Unit): String {
             ?: "No offline answer available."
     } finally {
         model.close()
+    }
+}
+
+internal object Recall {
+    fun topic(text: String): String? {
+        val query = text.lowercase().trim().trimEnd('?', '।').trim()
+        val patterns = listOf("what is my (.+)", "what's my (.+)", "mera (.+) kya hai", "meri (.+) kya hai",
+            "मेर[ीा] (.+) क्या है", "recall (.+)", "याद (.+)")
+        return patterns.firstNotNullOfOrNull { Regex(it).matchEntire(query)?.groupValues?.get(1)?.trim() }
+    }
+    fun remember(text: String): Pair<String,String>? {
+        val m = Regex("""(?i)(?:remember|yaad rakho|याद रखो)\s+([^=\n]{1,60})=(.{1,500})""").matchEntire(text.trim()) ?: return null
+        val name = m.groupValues[1].trim()
+        val value = m.groupValues[2].trim()
+        if (name.isBlank() || value.isBlank()) return null
+        return name to value
+    }
+    fun answer(topic: String, matches: List<Pair<String,String>>): String {
+        val exact = matches.firstOrNull { it.first.equals(topic,true) }
+        return (exact?.let { listOf(it) } ?: matches.take(5)).joinToString("\n") { it.first + " · " + it.second }
+            .ifEmpty { "No matching memories" }
     }
 }
