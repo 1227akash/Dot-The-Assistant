@@ -13,6 +13,8 @@ This update combines the following work in one Android build. The intermediate v
 | 3.2 | Routines adds Teach Mode for recording individual Quick Commands. Screen Tutor highlights targets while the user acts. |
 | 3.5 | Usage & Limits adds Developer Mode and local error hints. Privacy & Security adds protective controls and a daily briefing preference. |
 
+The follow-up reliability changes shorten local step delays, preserve failed steps for retry, move expensive lookups and screen encoding off the UI thread, and let voice playback drain before pausing. Use the updated Windows companion with this source. It confirms command handling and stops on a lost acknowledgement.
+
 See [the 3.5 guide](docs/TESTING-3.5.md) for the scope, verification steps and signing information.
 
 ## 2.6.0 · published baseline · version code 16

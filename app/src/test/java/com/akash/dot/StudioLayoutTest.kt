@@ -76,7 +76,10 @@ class StudioLayoutTest {
         app.studio.edit().putBoolean("private",true).apply()
         DailyRoutine.schedule(app,"Study",whenToRun)
         assertEquals("07:30",app.studio.getString("daily_Study",null))
-        DailyRoutine().onReceive(app,android.content.Intent("com.akash.dot.DAILY").putExtra("routine","Study"))
+        val due = System.currentTimeMillis() - 10000
+        app.studio.edit().putLong("expected_Study",due).apply()
+        DailyRoutine().onReceive(app,android.content.Intent("com.akash.dot.DAILY").putExtra("routine","Study").putExtra("expected",due))
+        assertTrue(app.studio.getLong("expected_Study",0) > due)
         assertTrue(app.getSystemService(android.app.NotificationManager::class.java)!!.activeNotifications.isEmpty())
         DailyRoutine.schedule(app,"Study",null)
         assertFalse(app.studio.contains("daily_Study"))
@@ -85,9 +88,41 @@ class StudioLayoutTest {
     @Test fun developerModeRespectsPrivateMode() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         app.studio.edit().putBoolean("private",true).apply()
-        assertTrue(Developer.check(app,"commits","1227akash/Dot-The-Assistant").startsWith("Private mode"))
+        assertTrue(kotlinx.coroutines.runBlocking { Developer.check(app,"commits","1227akash/Dot-The-Assistant") }.startsWith("Private mode"))
         assertTrue(app.briefing().isNotBlank())
     }
+    @Test fun failedStepStaysOnRetryAndDoesNotRunNextAction() {
+        val controller = Robolectric.buildActivity(StudioActivity::class.java).setup()
+        val runner = PlanRunner(controller.get(),listOf("unknown action","72 + 5"))
+        runner.show()
+        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        val button = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+        val clock = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        repeat(2) {
+            button.performClick()
+            clock.idleFor(1,java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("Retry",button.text.toString())
+            assertFalse(dialog.findViewById<TextView>(android.R.id.message).text.contains("77"))
+        }
+        runner.close()
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun localPlanRunsWithinShortGap() {
+        val controller = Robolectric.buildActivity(StudioActivity::class.java).setup()
+        val runner = PlanRunner(controller.get(),listOf("3 + 2","24 × 8","7 + 8"))
+        runner.show()
+        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        val button = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+        button.performClick()
+        val clock = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        clock.idleFor(350,java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals("Done",button.text.toString())
+        assertTrue(dialog.findViewById<TextView>(android.R.id.message).text.contains("192"))
+        runner.close()
+        controller.pause().stop().destroy()
+    }
+
     @Test fun everyPanelFitsSmallPhone() = checkWidth(320)
     @Test fun widePhone() = checkWidth(640)
     private fun checkWidth(width: Int) {

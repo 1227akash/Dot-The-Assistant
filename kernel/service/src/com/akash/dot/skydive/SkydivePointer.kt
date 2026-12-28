@@ -202,8 +202,17 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         }
         val left = x - cursor.pivotX
         val top = y - cursor.pivotY
-        val sx = if (x + 41*d > width) -1f else 1f
-        val sy = if (y + 41*d > height) -1f else 1f
+        val sx = if (x + cursor.width - cursor.pivotX > width) -1f else 1f
+        val sy = if (y + cursor.height - cursor.pivotY > height) -1f else 1f
+        if (context.studio.getBoolean("still",false) || !ValueAnimator.areAnimatorsEnabled()) {
+            cursor.animate().cancel()
+            cursor.scaleX = sx
+            cursor.scaleY = sy
+            cursor.translationX = left
+            cursor.translationY = top
+            cursor.alpha = 1f
+            return
+        }
         // A move and its click often arrive before the same display frame. Scale independently
         // so the click never cancels the trip to the point or delays the injected gesture.
         if (moved || cursor.alpha == 0f) {

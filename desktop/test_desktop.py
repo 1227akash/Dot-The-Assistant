@@ -1,6 +1,6 @@
 import ctypes
 import unittest
-from dot_desktop import ACTIONS, Address, address, frames
+from dot_desktop import ACTIONS, Address, address, frames, session
 
 class Protocol(unittest.TestCase):
     def test_address(self):
@@ -16,3 +16,18 @@ class Protocol(unittest.TestCase):
         for raw in [b"lock\n", b"DOT35\ncmd\n", b"DOT35\ncalc", b"x"*20]:
             with self.assertRaises(ValueError):
                 list(frames([raw]))
+
+    def test_acknowledge_only_processed_commands(self):
+        replies = []
+        def perform(cmd):
+            if cmd == "notes":
+                raise OSError("app unavailable")
+            return b"F" if cmd == "next" else b"K"
+        session([b"DOT", b"35\nnext\nnotes\ncalc\n"], replies.append, perform)
+        self.assertEqual(replies, [b"R", b"F", b"E", b"K"])
+
+    def test_no_replay_after_disconnect(self):
+        actions = []
+        with self.assertRaises(ValueError):
+            session([b"DOT35\nlo"], lambda x: None, actions.append)
+        self.assertEqual(actions, [])

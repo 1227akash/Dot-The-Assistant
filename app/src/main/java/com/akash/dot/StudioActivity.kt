@@ -11,6 +11,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.*
 import android.widget.*
+import androidx.core.widget.doAfterTextChanged
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.akash.dot.art.isLightTheme
@@ -139,15 +140,38 @@ class StudioActivity : ComponentActivity() {
     }
 
     private var plan: PlanRunner? = null
+    private var memoryJob: Job? = null
+    private fun <T> memoryTask(work: () -> T, onResult: (T) -> Unit) {
+        if (memoryJob?.isActive == true) return toast("Finishing the previous memory action")
+        memoryJob = CoroutineScope(Dispatchers.Main).launch {
+            try {
+                onResult(withContext(Dispatchers.IO) { work() })
+            } catch (e: CancellationException) { throw e }
+            catch (_: IllegalArgumentException) { toast("Check the entry size or memory limit") }
+            catch (_: Exception) { toast("Could not access local memory") }
+        }
+    }
+
+    private var singleJob: Job? = null
+    private fun single(command: String, done: (StepResult) -> Unit) {
+        if (singleJob?.isActive == true) return toast("Finishing previous command")
+        singleJob = CoroutineScope(Dispatchers.Main.immediate).launch(start = CoroutineStart.UNDISPATCHED) {
+            done(executeStep(command, batch = false))
+        }
+    }
     private var offlineJob: Job? = null
     private fun previewPlan(steps: List<String>) {
         if (steps.size !in 1..12) return toast("Enter 1–12 steps")
+        singleJob?.cancel()
         plan?.close()
         plan = PlanRunner(this, steps).also { it.show() }
     }
 
     private fun show(page: String) {
+        if (page != "Quick Commands" && page != "Routines") teaching = false
+        singleJob?.cancel()
         plan?.close()
+        memoryJob?.cancel()
         devJob?.cancel()
         offlineJob?.cancel()
         if (section in listOf("Quick Commands","Laptop Remote") && page != section) stopService(Intent(this, WakeService::class.java))
@@ -197,18 +221,19 @@ class StudioActivity : ComponentActivity() {
             "Notes & Memory" -> memory()
         }
         panel.alpha = 0f
-        panel.animate().alpha(1f).setDuration(160).start()
+        if (studio.getBoolean("still",false) || !android.animation.ValueAnimator.areAnimatorsEnabled()) panel.alpha = 1f
+        else panel.animate().alpha(1f).setDuration(110).start()
     }
 
     private val exportFacts = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) runCatching {
+        if (uri != null) memoryTask({
             val data = org.json.JSONObject(Facts(this).search("").toMap()).toString(2)
             checkNotNull(contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(data) }
-        }.onSuccess { toast("Facts exported") }.onFailure { toast("Export failed") }
+        }) { toast("Facts exported") }
     }
 
     private fun memory() {
-        label("Everything stays encrypted on this phone. Turn on sharing only if you want AI replies to know your preferences.", 13.5f, fgMuted)
+        label("Saved facts are encrypted on this phone. Profile sharing is optional. Exported JSON is readable by anyone with file access.", 13.5f, fgMuted)
         toggle("personalize", "Share profile and last question with AI replies")
         label("Personal Memory 2.0", 18f, bold = true)
         label("Up to 100 facts. Search locally or type recall followed by a keyword. These facts stay separate from your shared profile.", 13f, fgMuted)
@@ -216,11 +241,10 @@ class StudioActivity : ComponentActivity() {
         val name = field("Name or search term · e.g. laptop")
         val value = field("Value · e.g. Windows 11")
         val results = add(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL })
-        fun search() {
+        fun displayResults(matches: List<Pair<String,String>>, offset: Int = 0) {
             results.removeAllViews()
-            val matches = facts.search(name.text.toString().trim())
             if (matches.isEmpty()) return toast("No matching memories")
-            for ((key, text) in matches) {
+            for ((key, text) in matches.drop(offset).take(10)) {
                 results.addView(Button(this).apply {
                     isAllCaps = false
                     this.text = "$key · $text"
@@ -231,17 +255,23 @@ class StudioActivity : ComponentActivity() {
                     }
                 })
             }
+            if (matches.size > 10) results.addView(Button(this).apply {
+                text = if (offset + 10 < matches.size) "Next results" else "Back to first page"
+                setOnClickListener { displayResults(matches, if (offset + 10 < matches.size) offset + 10 else 0) }
+            })
         }
-        button("Search · tap a result to edit") { search() }
+        button("Search · tap a result to edit") {
+            val query = name.text.toString().trim()
+            memoryTask({ facts.search(query) }) { displayResults(it) }
+        }
         button("Save fact") {
             val key = name.text.toString().trim()
             val data = value.text.toString().trim()
             if (key.length !in 1..60 || data.length !in 1..500) return@button toast("Use 1–60 characters for name and 1–500 for value")
-            if (facts.search("").size >= 100 && facts.search(key).none { it.first == key.lowercase() })
-                return@button toast("Memory full. Delete a fact first.")
-            facts.save(key, data)
-            results.removeAllViews()
-            toast("Saved on device")
+            memoryTask({ facts.save(key,data) }) {
+                results.removeAllViews()
+                toast("Saved on device")
+            }
         }
         button("Export facts") {
             AlertDialog.Builder(this).setTitle("Save an unencrypted JSON copy?")
@@ -251,14 +281,14 @@ class StudioActivity : ComponentActivity() {
         }
         button("Delete fact") {
             val key = name.text.toString().trim().lowercase()
-            if (facts.search(key).none { it.first == key }) return@button toast("Enter an exact saved name")
+            if (key.isBlank()) return@button toast("Enter an exact saved name")
             AlertDialog.Builder(this).setMessage("Delete $key?").setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete") { _, _ ->
-                    runCatching { facts.remove(key) }.onSuccess {
+                    memoryTask({ facts.remove(key) }) {
                         results.removeAllViews()
                         name.text.clear()
                         value.text.clear()
-                    }.onFailure { toast("Could not delete fact") }
+                    }
                 }.show()
         }
         toggle("remember", "Remember my last question on this phone")
@@ -319,12 +349,15 @@ class StudioActivity : ComponentActivity() {
         intent.getStringExtra("heard")?.let { intent.removeExtra("heard"); heard(it) }
     }
     override fun onPause() {
+        singleJob?.cancel()
         plan?.pause()
         if (visible === this) visible = null
         super.onPause()
     }
     override fun onDestroy() {
+        singleJob?.cancel()
         plan?.close()
+        memoryJob?.cancel()
         offlineJob?.cancel()
         desktop?.close(); desktop = null
         remote?.close(); remote = null
@@ -334,10 +367,11 @@ class StudioActivity : ComponentActivity() {
     private var transcript = ""
     internal fun heard(text: String) {
         if (section == "Laptop Remote") {
+            val link = desktop ?: return toast("Reconnect Windows")
             val command = DesktopLink.resolve(text) ?: return toast("Unknown PC command")
             val title = DesktopLink.commands.entries.first { it.value == command }.key
             AlertDialog.Builder(this).setTitle("Send to Windows?").setMessage(title)
-                .setPositiveButton("Send") { _, _ -> desktop?.send(command) }
+                .setPositiveButton("Send") { _, _ -> if (desktop === link) link.send(command) }
                 .setNegativeButton("Cancel",null).show()
             return
         }
@@ -370,8 +404,7 @@ class StudioActivity : ComponentActivity() {
                 AlertDialog.Builder(this).setTitle("Save or replace this fact?")
                     .setMessage("$key · $data").setNegativeButton("Cancel",null)
                     .setPositiveButton("Save") { _, _ ->
-                        result.text = runCatching { Facts(this).save(key,data); "Saved locally" }
-                            .getOrDefault("Could not save. Check memory capacity.")
+                        memoryTask({ Facts(this).save(key,data) }) { result.text = "Saved locally" }
                     }.show()
                 return@button
             }
@@ -386,10 +419,14 @@ class StudioActivity : ComponentActivity() {
                         return@button toast("Review your lesson. Use 1–12 steps, 300 characters each.")
                     if (teaching && com.akash.dot.skydive.GuidePolicy.sensitive(command))
                         return@button toast("Sensitive commands cannot be recorded")
-                    result.text = runLocal(command)
-                    if (teaching) {
-                        demonstration.add(command)
-                        result.append("\nLesson · step " + demonstration.size)
+                    if (singleJob?.isActive == true) return@button toast("Finishing previous command")
+                    result.text = "Working…"
+                    single(command) { outcome ->
+                        result.text = outcome.message
+                        if (teaching && outcome.outcome != Outcome.FAILED) {
+                            demonstration.add(command)
+                            result.append("\nLesson · step " + demonstration.size)
+                        }
                     }
                 }
             }
@@ -400,7 +437,10 @@ class StudioActivity : ComponentActivity() {
             result.text = "Checking this phone…"
             offlineJob = CoroutineScope(Dispatchers.Main).launch {
                 try {
-                    result.text = prompt?.let { localAnswer(it) } ?: nano(prompt) { result.text = it }
+                    val answer = prompt?.let { withContext(Dispatchers.IO) { localAnswer(it) } }
+                    result.text = answer ?: withTimeoutOrNull(if (prompt == null) 300000L else 30000L) {
+                        nano(prompt) { result.text = it }
+                    } ?: "Offline request timed out. Please retry."
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -458,6 +498,7 @@ class StudioActivity : ComponentActivity() {
             if (phrase.text.trim().length !in 2..40) return toast("Use 2–40 characters")
             studio.edit().putString("phrase", phrase.text.toString().trim()).apply()
             listening.visibility = View.VISIBLE
+            listening.post { listening.requestRectangleOnScreen(Rect(0,0,listening.width,listening.height)) }
             voiceOrb = listening
             startForegroundService(Intent(this, WakeService::class.java).setAction(if (once) "once" else "wake"))
         }
@@ -481,6 +522,7 @@ class StudioActivity : ComponentActivity() {
         label("Teach by running Quick Commands. Only commands you run here are collected. No background taps, screen images or passwords are needed.",13f,fgMuted)
         val title = field("Name · e.g. focus")
         val lines = field("One step per line",demonstration.joinToString("\n"))
+        if (demonstration.isNotEmpty()) lines.post { lines.requestRectangleOnScreen(Rect(0,0,lines.width,lines.height)) }
         button(if (teaching) "Finish recording" else "Start a new demonstration") {
             if (!teaching) demonstration.clear()
             teaching = !teaching
@@ -548,14 +590,15 @@ class StudioActivity : ComponentActivity() {
                         setStroke(dp(1), themeStroke())
                     }
                     setOnClickListener {
-                        runCatching {
-                            toast(runStep(line, batch = false))
-                            alpha = .65f
-                        }.onFailure { toast("App not installed or permission needed") }
+                        single(line) { outcome ->
+                            toast(outcome.message)
+                            alpha = if (outcome.outcome == Outcome.FAILED) 1f else .65f
+                        }
                     }
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
+        editor.doAfterTextChanged { refresh() }
         val status = label("", 14f, fgMuted)
         fun scheduleStatus() {
             val time = studio.getString("daily_$current", null)
@@ -577,6 +620,7 @@ class StudioActivity : ComponentActivity() {
                         else "Save this routine and notify you to review its steps. Android may delay delivery.")
                     .setPositiveButton("Schedule") { _, _ ->
                         runCatching {
+                            DailyRoutine.schedule(this,current,null)
                             GeminiConfig(this,"local_routine_$current").saveKey(raw)
                             DailyRoutine.schedule(this,current,at,level != null)
                             scheduleStatus()
@@ -594,7 +638,6 @@ class StudioActivity : ComponentActivity() {
             scheduleStatus()
             selectedRoutine = name
             editor.setText(GeminiConfig(this, "local_routine_" + name).apiKey() ?: templates[name])
-            refresh()
         }
         choose("Routine", templates.keys.toList(), current) { select(it) }
         button("Save routine") {
@@ -766,7 +809,15 @@ class StudioActivity : ComponentActivity() {
         }
         val privateMode = studio.getBoolean("private", false)
         button(if (privateMode) "Private mode: ON (tap to turn off)" else "Private mode: OFF (block all cloud)") {
-            if (!privateMode) stop()
+            if (!privateMode) {
+                stop()
+                teaching = false
+                demonstration.clear()
+                transcript = ""
+                getSystemService(NotificationManager::class.java)?.let { manager ->
+                    for (id in 500..505) manager.cancel(id)
+                }
+            }
             studio.edit().putBoolean("private", !privateMode).apply()
             show(section)
         }
@@ -840,7 +891,7 @@ class StudioActivity : ComponentActivity() {
                 }.show()
         }
         button("Speak a Windows command") {
-            if (desktop == null) return@button toast("Connect Windows first")
+            if (desktop?.ready != true) return@button toast("Connect Windows first")
             if (studio.getBoolean("private",false) || SkydiveForeground.active != null)
                 return@button toast("Stop Live and turn off Private mode first")
             if (!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this))

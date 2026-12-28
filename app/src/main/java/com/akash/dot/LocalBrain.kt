@@ -9,11 +9,11 @@ import java.text.DateFormat
 import java.util.Date
 
 internal object CommandPlan {
-    private val separator = Regex("""(?i)\s+(?:and then|then|phir|fir|फिर|उसके बाद)\s+|[;\n]+""")
+    private val separator = Regex("""(?i)\s+(?:and then|then|aur phir|phir|fir|और फिर|फिर|उसके बाद)\s+|[;\n]+""")
     fun parse(raw: String): List<String> {
         val text = raw.trim()
         // Do not interpret dictation inside a note as instructions.
-        if (text.startsWith("note ", true)) return listOf(text)
+        if (text.startsWith("note ", true) || Recall.remember(text) != null) return listOf(text)
         val steps = mutableListOf<String>()
         var start = 0
         for (match in separator.findAll(text)) {
@@ -41,7 +41,9 @@ internal class Facts(context: Context) {
             .filter { it.first.contains(query, true) || it.second.contains(query, true) }.toList()
     }
 
-    fun save(name: String, value: String) {
+    private companion object { val writeLock = Any() }
+
+    fun save(name: String, value: String) = synchronized(writeLock) {
         val data = load()
         val key = name.trim().lowercase()
         require(key.length in 1..60 && value.trim().length in 1..500)
@@ -49,8 +51,9 @@ internal class Facts(context: Context) {
         vault.saveKey(data.put(key, value.trim()).toString())
     }
 
-    fun remove(key: String) {
+    fun remove(key: String) = synchronized(writeLock) {
         val data = load()
+        require(data.has(key)) { "Unknown fact" }
         data.remove(key)
         vault.saveKey(data.toString())
     }
@@ -59,6 +62,7 @@ internal class Facts(context: Context) {
 internal fun Context.localAnswer(raw: String): String? {
     val q = raw.trim().lowercase().trimEnd('?', '।').trim()
     LocalCommands.calculate(q)?.let { return it }
+    if (q in setOf("briefing","daily briefing","आज की जानकारी")) return briefing()
     Recall.topic(q)?.let { return Recall.answer(it, Facts(this).search(it)) }
     return when {
         q in setOf("time", "what time is it", "time kya hai", "कितने बजे हैं", "समय") ->
@@ -93,14 +97,16 @@ internal suspend fun nano(prompt: String?, progress: (String) -> Unit): String {
 }
 
 internal object Recall {
+    private val patterns = listOf("what is my (.+)", "what's my (.+)", "mera (.+) kya hai", "meri (.+) kya hai",
+            "मेर[ीा] (.+) क्या है", "recall (.+)", "याद (.+)")
+            .map { Regex(it) }
     fun topic(text: String): String? {
         val query = text.lowercase().trim().trimEnd('?', '।').trim()
-        val patterns = listOf("what is my (.+)", "what's my (.+)", "mera (.+) kya hai", "meri (.+) kya hai",
-            "मेर[ीा] (.+) क्या है", "recall (.+)", "याद (.+)")
-        return patterns.firstNotNullOfOrNull { Regex(it).matchEntire(query)?.groupValues?.get(1)?.trim() }
+        return patterns.firstNotNullOfOrNull { it.matchEntire(query)?.groupValues?.get(1)?.trim() }
     }
+    private val rememberPattern = Regex("""(?i)(?:remember|yaad rakho|याद रखो)\s+([^=\n]{1,60})=(.{1,500})""")
     fun remember(text: String): Pair<String,String>? {
-        val m = Regex("""(?i)(?:remember|yaad rakho|याद रखो)\s+([^=\n]{1,60})=(.{1,500})""").matchEntire(text.trim()) ?: return null
+        val m = rememberPattern.matchEntire(text.trim()) ?: return null
         val name = m.groupValues[1].trim()
         val value = m.groupValues[2].trim()
         if (name.isBlank() || value.isBlank()) return null

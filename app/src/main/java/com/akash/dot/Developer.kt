@@ -5,6 +5,12 @@ import android.content.Context
 import android.os.BatteryManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resumeWithException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
@@ -45,7 +51,7 @@ internal object Developer {
         } ?: "No Actions runs"
     }
 
-    fun check(context: Context, key: String, input: String): String {
+    suspend fun check(context: Context, key: String, input: String): String {
         val url = if (key == "health") service(input) else {
             val endpoint = when(key) {
                 "commits" -> "commits?per_page=3"
@@ -57,14 +63,33 @@ internal object Developer {
         }
         val request = Request.Builder().url(url).header("User-Agent","Dot-Android").build()
         if (context.studio.getBoolean("private",false)) return "Private mode · network checks off"
-        client.newCall(request).execute().use { response ->
-            if (key == "health") return "HTTP " + response.code + " · " + response.request.url.host
-            if (!response.isSuccessful) return "GitHub HTTP " + response.code + " · check repository or rate limit"
-            return summary(key,response.peekBody(512000).string())
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            when {
+                                key == "health" -> "HTTP " + it.code + " · " + it.request.url.host
+                                !it.isSuccessful -> "GitHub HTTP " + it.code + " · check repository or rate limit"
+                                else -> summary(key,it.peekBody(512000).string())
+                            }
+                        }
+                    }
+                    continuation.resumeWith(result)
+                }
+            })
         }
     }
 
     fun diagnose(text: String) = when {
+        text.isBlank() -> "Paste an error first."
+        text.contains("SSLHandshakeException",true) -> "Check the certificate chain, hostname and device time."
+        text.contains("UnknownHostException",true) -> "Check the host spelling, DNS and network connection."
+        text.contains("ClassNotFoundException",true) -> "Check the runtime dependency and shrinking rules."
+        text.contains("429") && text.contains("HTTP",true) -> "Rate limit reached. Respect Retry-After and check the provider quota."
         text.contains("OutOfMemory",true) -> "Check heap usage, image sizes and retained objects in the memory profiler."
         text.contains("NullPointer",true) -> "Start at the first frame in your code. Inspect which value is null and check the view lifecycle."
         text.contains("Unresolved reference",true) -> "Check the import, source set and module dependency for the missing symbol."

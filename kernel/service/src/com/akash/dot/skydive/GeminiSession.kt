@@ -30,6 +30,7 @@ import android.util.Log
 import android.view.KeyEvent
 import com.akash.dot.GeminiConfig
 import com.akash.dot.studio
+import com.akash.dot.lookupNumber
 import com.akash.dot.record
 import com.akash.dot.instructions
 import okhttp3.*
@@ -59,8 +60,7 @@ internal class GeminiSession(
         private const val OUTPUT_RATE = 24_000
         private const val OUTPUT_BYTES_PER_SEC = OUTPUT_RATE * 2 // 16-bit mono
         private const val MIC_CHUNK_BYTES = 960 // 30ms of 16kHz 16-bit LE mono PCM for fast hearing
-        private const val PREBUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 140 / 1000 // 140ms jitter buffer
-        private const val PLAYBACK_BUFFER_BYTES = OUTPUT_BYTES_PER_SEC * 2 // 2.0s ring buffer (prevents underruns)
+        private const val PLAYBACK_BUFFER_BYTES = OUTPUT_BYTES_PER_SEC / 3 // keep interrupt latency bounded
         private const val ACTION_FRAME_DELAY_MS = 200L
         private const val NAV_FRAME_DELAY_MS = 480L
         private const val BACK_COOLDOWN_MS = 1200L
@@ -114,7 +114,7 @@ Important rules:
     @Volatile private var lastFrameH = 0
     private val capturePolicy = CapturePolicy()
     private val power by lazy { owner.getSystemService(android.os.PowerManager::class.java) }
-    @Volatile private var forceNextFrameAt = 0L
+    private val forceNextFrameAt = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var lastBackAt = 0L
     @Volatile private var lastHomeAt = 0L
 
@@ -123,7 +123,7 @@ Important rules:
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
+    @Volatile private var imageReader: ImageReader? = null
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var audioRecord: AudioRecord? = null
@@ -139,6 +139,7 @@ Important rules:
     @Volatile private var audioEpoch = 0L
     @Volatile private var turnEnded = false
     @Volatile private var playbackStarted = false
+    private val playbackWindow = PlaybackWindow()
     private var audioTrack: AudioTrack? = null
     private var playbackThread: Thread? = null
     private val captionBuffer = StringBuilder()
@@ -276,7 +277,12 @@ Important rules:
                 if (content.optBoolean("turnComplete") && recentInput.isNotBlank()) {
                     val recent = recentInput.toString().takeLast(600)
                     recentInput.clear()
-                    runCatching { GeminiConfig(owner,"local_recent").saveKey(recent) }
+                    if (!closed) runCatching {
+                        lookup.execute {
+                            if (owner.studio.getBoolean("remember",false) && !owner.studio.getBoolean("private",false))
+                                runCatching { GeminiConfig(owner,"local_recent").saveKey(recent) }
+                        }
+                    }
                 }
             }
             content.optJSONObject("outputTranscription")?.optString("text")?.let { chunk ->
@@ -328,8 +334,13 @@ Important rules:
         }
     }
 
+    private var displayedState: DotState? = null
     private fun signal(state: DotState) {
-        main.post { if (!closed) owner.signal(state) }
+        main.post {
+            if (closed || displayedState == state) return@post
+            displayedState = state
+            owner.signal(state)
+        }
     }
 
     private fun idleSignal() = signal(if (micEnabled) DotState.LISTENING else DotState.MUTED)
@@ -337,7 +348,8 @@ Important rules:
     private val recentInput = StringBuilder()
 
     private fun executeToolCall(id: String, name: String, args: JSONObject) {
-        val action = GeminiToolMapper.map(name, args, owner.generation, lastFrameW, lastFrameH)
+        val sourceWindow = owner.generation
+        val action = GeminiToolMapper.map(name, args, sourceWindow, lastFrameW, lastFrameH)
         if (tutor && action !is GeminiToolMapper.Action.TapText && !GuidePolicy.readOnly(action)) {
             sendToolResponse(id,name,false,"Tutor is read only. Explain what the user should do.")
             return
@@ -365,6 +377,11 @@ Important rules:
                 }
                 main.post {
                     if (closed) return@post
+                    owner.observe()
+                    if (sourceWindow < 0 || owner.generation != sourceWindow) {
+                        sendToolResponse(id,name,false,"Screen changed. Check the current screen again.")
+                        return@post
+                    }
                     val bounds = owner.screenBounds()
                     val match = if (bounds != null) SkydiveNodeFinder.findBestMatch(ax, action.query, bounds) else null
                     if (match == null) {
@@ -831,23 +848,23 @@ Important rules:
             sendToolResponse(id, name, false, "Contacts permission not granted. Tell the user to open DOT Settings and tap Contacts & calling.")
             return
         }
-        val contacts = queryContacts()
-        val match = GeminiToolMapper.matchContact(query, contacts)
-        if (match == null) {
-            sendToolResponse(id, name, false, "Contact '$query' not found in Contacts.")
+        val match = runCatching { owner.lookupNumber(query) }.getOrNull()
+        val cleaned = match?.let { GeminiToolMapper.phone(it.phone) }
+        if (match == null || cleaned == null) {
+            sendToolResponse(id,name,false,"No unique number. Ask for the full contact name.")
             return
         }
-        val cleaned = match.phone.replace(Regex("[^+0-9*#]"), "")
-        if (cleaned.isEmpty()) {
-            sendToolResponse(id, name, false, "No valid phone number for ${match.name}.")
-            return
-        }
-        val canDirectCall = owner.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         main.post {
             if (closed) return@post
+            if (owner.studio.getBoolean("protective",false)) {
+                sendToolResponse(id,name,false,"Calling is restricted")
+                return@post
+            }
+            val canDirectCall = GeminiToolMapper.exactContact(query,match) &&
+                owner.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
             val intentAction = if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
             val ok = runCatching {
-                val callIntent = Intent(intentAction, Uri.parse("tel:$cleaned"))
+                val callIntent = Intent(intentAction, Uri.fromParts("tel",cleaned,null))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ax.startActivity(callIntent)
                 true
@@ -856,37 +873,10 @@ Important rules:
             val msg = when {
                 !ok -> "Could not start call to ${match.name}."
                 canDirectCall -> "Calling ${match.name}."
-                else -> "Opened dialer for ${match.name}. Grant Calling permission in DOT Settings for direct calls."
+                else -> "Opened dialer for ${match.name}. Review the number before calling."
             }
             sendToolResponse(id, name, ok, msg)
         }
-    }
-
-    private fun queryContacts(): List<GeminiToolMapper.ContactEntry> {
-        val list = ArrayList<GeminiToolMapper.ContactEntry>()
-        runCatching {
-            owner.contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(
-                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                    ContactsContract.CommonDataKinds.Phone.NUMBER
-                ),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while (cursor.moveToNext() && list.size < 2000) {
-                    val cname = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
-                    val num = if (numIdx >= 0) cursor.getString(numIdx)?.trim().orEmpty() else ""
-                    if (cname.isNotEmpty() && num.isNotEmpty()) {
-                        list.add(GeminiToolMapper.ContactEntry(cname, num))
-                    }
-                }
-            }
-        }
-        return list
     }
 
     private fun handleSetSpeakerphone(id: String, name: String, enabled: Boolean) {
@@ -977,7 +967,7 @@ Important rules:
     }
 
     private fun scheduleQuickFrame(delayMs: Long = ACTION_FRAME_DELAY_MS) {
-        forceNextFrameAt = SystemClock.elapsedRealtime() + delayMs
+        forceNextFrameAt.set(SystemClock.elapsedRealtime() + delayMs)
     }
 
     private fun sendToolResponse(id: String, name: String, ok: Boolean, detail: String) {
@@ -998,13 +988,17 @@ Important rules:
         sendJson(response.toString())
     }
 
-    private fun sendJson(payload: String) {
+    private fun sendJson(payload: String, window: Long? = null) {
         if (closed) return
         val socket = ws ?: return
-        io.execute {
-            if (!closed) {
-                if (!socket.send(payload)) Log.w("DOT", "Failed to send WebSocket message")
+        try {
+            io.execute {
+                if (!closed && ws === socket && (window == null || window == owner.generation)) {
+                    if (!socket.send(payload)) Log.w("DOT", "Failed to send WebSocket message")
+                }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Session closed between capture and dispatch.
         }
     }
 
@@ -1066,6 +1060,7 @@ Important rules:
             if (setupReady) startPlaybackEngine()
         } else {
             flushAudioOutput()
+            idleSignal()
         }
     }
 
@@ -1101,6 +1096,7 @@ Important rules:
                 .setBufferSizeInBytes(bufSize)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
+            runCatching { track.startThresholdInFrames = PlaybackWindow.START_BYTES / 2 }
             audioTrack = track
             runCatching { track.playbackParams = track.playbackParams.setSpeed(owner.studio.getFloat("speed", 1f)) }
             playbackStarted = false
@@ -1113,15 +1109,14 @@ Important rules:
                     synchronized(audioLock) {
                         while (!closed) {
                             val buffered = queuedBytes.get()
-                            val readyToPlay = playbackStarted && buffered > 0
-                            val readyToStart = !playbackStarted && (buffered >= PREBUFFER_BYTES || (turnEnded && buffered > 0))
-                            if (readyToPlay || readyToStart) break
+                            if (PlaybackWindow.ready(buffered,playbackStarted,turnEnded)) break
                             if (playbackStarted && buffered == 0 && turnEnded) {
-                                // Smoothly pause once the entire turn has finished draining.
-                                runCatching {
-                                    audioTrack?.pause()
-                                    audioTrack?.flush()
+                                if (playbackWindow.draining(track.playbackHeadPosition,SystemClock.elapsedRealtime())) {
+                                    audioLock.wait(15L)
+                                    continue
                                 }
+                                // Pause preserves the playback head and the tail of the final word.
+                                runCatching { track.pause() }
                                 playbackStarted = false
                                 idleSignal()
                                 turnEnded = false
@@ -1133,7 +1128,10 @@ Important rules:
                         chunk = pcmQueue.poll()
                         if (chunk != null) queuedBytes.addAndGet(-chunk.size)
                         if (!playbackStarted && chunk != null) {
-                            runCatching { audioTrack?.play() }
+                            runCatching {
+                                track.startThresholdInFrames = (minOf((chunk.size + queuedBytes.get()),PlaybackWindow.START_BYTES) / 2).coerceAtLeast(1)
+                            }
+                            runCatching { track.play() }
                             playbackStarted = true
                             signal(DotState.SPEAKING)
                         }
@@ -1143,8 +1141,14 @@ Important rules:
                         if (tr != null && myEpoch == audioEpoch && tr.playState == AudioTrack.PLAYSTATE_PLAYING) {
                             var offset = 0
                             while (offset < chunk.size && myEpoch == audioEpoch && !closed) {
-                                val written = tr.write(chunk, offset, chunk.size - offset, AudioTrack.WRITE_BLOCKING)
-                                if (written <= 0) break
+                                val written = synchronized(audioLock) {
+                                    if (myEpoch != audioEpoch || closed) return@synchronized -1
+                                    val n = tr.write(chunk, offset, chunk.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                                    if (n > 0) playbackWindow.submitted(n,SystemClock.elapsedRealtime())
+                                    if (n == 0) audioLock.wait(8L)
+                                    n
+                                }
+                                if (written < 0) break
                                 offset += written
                             }
                         }
@@ -1157,6 +1161,7 @@ Important rules:
     private fun enqueueAudio(pcm: ByteArray) {
         if (closed || pcm.isEmpty() || !voiceOutputEnabled) return
         synchronized(audioLock) {
+            if (closed || !voiceOutputEnabled) return
             if (audioTrack == null) startPlaybackEngine()
             turnEnded = false
             pcmQueue.offer(pcm)
@@ -1168,6 +1173,7 @@ Important rules:
     private fun flushAudioOutput() {
         synchronized(audioLock) {
             audioEpoch++
+            playbackWindow.reset()
             pcmQueue.clear()
             queuedBytes.set(0)
             turnEnded = false
@@ -1285,8 +1291,9 @@ Important rules:
             try {
                 val now = SystemClock.elapsedRealtime()
                 val epoch = owner.generation
-                val forced = forceNextFrameAt in 1..now
-                if (closed || !setupReady || epoch < 0) return@setOnImageAvailableListener
+                val requestedAt = forceNextFrameAt.get()
+                val forced = requestedAt in 1..now
+                if (closed || !setupReady || epoch < 0 || ir !== imageReader) return@setOnImageAvailableListener
                 if (now >= powerCheckAt) {
                     saving = power?.isPowerSaveMode == true
                     powerCheckAt = now + 5000
@@ -1294,7 +1301,6 @@ Important rules:
                 if (sendingFrame.get() || !capturePolicy.due(now, epoch, forced, saving))
                     return@setOnImageAvailableListener
                 if (!sendingFrame.compareAndSet(false, true)) return@setOnImageAvailableListener
-                if (forced) forceNextFrameAt = 0L
                 val plane = image.planes[0]
                 val pixelStride = plane.pixelStride
                 val rowStride = plane.rowStride
@@ -1325,26 +1331,23 @@ Important rules:
                 val frameW = cropped.width
                 val frameH = cropped.height
                 if (cropped !== bitmap) cropped.recycle()
-                val jpeg = frameOut.toByteArray()
-                capturePolicy.encoded(hash, now, epoch)
-                main.post {
-                    if (!closed && epoch == owner.generation && owner.frame(epoch, now, frameW, frameH)) {
-                        lastFrameW = frameW
-                        lastFrameH = frameH
-                        val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
-                        val msg = JSONObject().put(
-                            "realtimeInput",
-                            JSONObject().put(
-                                "video",
-                                JSONObject()
-                                    .put("data", b64)
-                                    .put("mimeType", "image/jpeg")
-                            )
-                        )
-                        sendJson(msg.toString())
+                // Encode and serialize on DOT-Screen. Only window validation needs the UI thread.
+                val b64 = Base64.encodeToString(frameOut.toByteArray(), Base64.NO_WRAP)
+                val payload = JSONObject().put("realtimeInput", JSONObject().put("video",
+                    JSONObject().put("data",b64).put("mimeType","image/jpeg"))).toString()
+                if (!main.post {
+                    try {
+                        if (!closed && ir === imageReader && epoch == owner.generation && owner.frame(epoch, now, frameW, frameH)) {
+                            lastFrameW = frameW
+                            lastFrameH = frameH
+                            capturePolicy.encoded(hash, now, epoch)
+                            if (forced) forceNextFrameAt.compareAndSet(requestedAt,0L)
+                            sendJson(payload,epoch)
+                        }
+                    } finally {
+                        sendingFrame.set(false)
                     }
-                    sendingFrame.set(false)
-                }
+                }) sendingFrame.set(false)
             } catch (_: Exception) {
                 sendingFrame.set(false)
             } finally {
@@ -1391,7 +1394,6 @@ Important rules:
                 imageReader = newReader
                 lastFrameW = 0
                 lastFrameH = 0
-                sendingFrame.set(false)
                 scheduleQuickFrame(300L)
                 // Delay closing the old reader slightly so any in-flight buffer finishes cleanly.
                 handler.postDelayed({ runCatching { oldReader?.close() } }, 120L)
@@ -1430,6 +1432,7 @@ Important rules:
         val trackToRelease: AudioTrack?
         synchronized(audioLock) {
             audioEpoch++
+            playbackWindow.reset()
             pcmQueue.clear()
             queuedBytes.set(0)
             trackToRelease = audioTrack
@@ -1445,10 +1448,15 @@ Important rules:
         playbackThread = null
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
-        runCatching { imageReader?.close() }
+        val readerToClose = imageReader
         imageReader = null
-        runCatching { reusableBitmap?.recycle() }
-        reusableBitmap = null
+        // Never recycle a bitmap while the capture worker is compressing it.
+        val releaseFrames = Runnable {
+            runCatching { readerToClose?.close() }
+            runCatching { reusableBitmap?.recycle() }
+            reusableBitmap = null
+        }
+        if (captureHandler?.post(releaseFrames) != true) releaseFrames.run()
         runCatching { projection?.unregisterCallback(projectionCallback) }
         runCatching { projection?.stop() }
         projection = null

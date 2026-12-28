@@ -26,7 +26,7 @@ def address(mac):
     return Address(32, int(digits, 16), (c.c_ubyte * 16).from_buffer_copy(SERVICE.bytes_le), 0)
 
 
-def frames(chunks):
+def frames(chunks, ready=lambda: None):
     pending = b""
     started = False
     for block in chunks:
@@ -36,6 +36,7 @@ def frames(chunks):
             word = raw.decode("ascii")
             if not started and word == "DOT35":
                 started = True
+                ready()
             elif started and word in ACTIONS:
                 yield word
             else:
@@ -44,6 +45,15 @@ def frames(chunks):
             raise ValueError("Oversized packet")
     if pending or not started:
         raise ValueError("Incomplete connection")
+
+
+def session(chunks, send, action):
+    for command in frames(chunks, lambda: send(b"R")):
+        try:
+            result = action(command)
+        except OSError:
+            result = b"E"
+        send(result)
 
 
 def receive(mac):
@@ -57,13 +67,20 @@ def receive(mac):
     try:
         if ws.connect(handle, c.byref(target), c.sizeof(target)):
             raise OSError(ws.WSAGetLastError(), "Check pairing and start Connect on the phone first")
-        print("Connected. Only send presentation keys while your slides have focus.")
-        buf = c.create_string_buffer(256)
-        while True:
-            size = ws.recv(handle, buf, len(buf), 0)
-            if size <= 0:
-                return
-            yield buf.raw[:size]
+        def chunks():
+            buf = c.create_string_buffer(256)
+            while True:
+                size = ws.recv(handle, buf, len(buf), 0)
+                if size <= 0:
+                    return
+                yield buf.raw[:size]
+
+        def send(value):
+            if ws.send(handle, c.c_char_p(value), len(value), 0) != len(value):
+                raise OSError("Connection lost")
+
+        print("Connected. Keep slides in focus for presentation controls.")
+        session(chunks(), send, perform)
     finally:
         ws.closesocket(handle)
 
@@ -71,6 +88,7 @@ def receive(mac):
 def perform(command):
     if command not in ACTIONS:
         raise ValueError("Unsupported command")
+    print("Dot ·", command)
     user = c.windll.user32
     if command in KEYS:
         # Restrict shortcuts to foreground presentation windows.
@@ -80,32 +98,41 @@ def perform(command):
         user.GetClassNameW(hwnd, name, len(name))
         if name.value not in {"PPTFrameClass", "screenClass", "SALFRAME", "SALTMPSUBFRAME"}:
             print("Focus PowerPoint or Impress to use these keys.")
-            return
+            return b"F"
         user.keybd_event(KEYS[command], 0, 0, 0)
         user.keybd_event(KEYS[command], 0, 2, 0)
     elif command in {"notes", "calc"}:
         exe = "notepad.exe" if command == "notes" else "calc.exe"
         subprocess.Popen([str(Path(os.environ["SystemRoot"]) / "System32" / exe)])
     elif command == "browser":
-        webbrowser.open("https://www.google.com/")
+        if not webbrowser.open("https://www.google.com/"):
+            return b"E"
     elif command == "lock":
-        user.LockWorkStation()
+        if not user.LockWorkStation():
+            return b"E"
     elif command == "health":
         memory = (c.c_uint32 * 16)()
         memory[0] = c.sizeof(memory)
-        if c.windll.kernel32.GlobalMemoryStatusEx(c.byref(memory)):
+        if not c.windll.kernel32.GlobalMemoryStatusEx(c.byref(memory)):
+            return b"E"
+        else:
             print(f"Memory used {memory[1]}% · logical processors {os.cpu_count()}")
+    return b"K"
 
 
 if __name__ == "__main__":
     if os.name != "nt":
         raise SystemExit("Use Windows 11")
     print("DOT  /  Windows Companion 3.5.0\nPair your own phone first. Close this window to stop.")
-    try:
-        phone = input("Phone Bluetooth address > ")
-        for action in frames(receive(phone)):
-            print("Dot ·", action)
-            perform(action)
-    except (OSError, ValueError, KeyboardInterrupt) as error:
-        print("Stopped", error)
-    input("Disconnected. Press Enter to exit.")
+    phone = input("Phone Bluetooth address > ")
+    while True:
+        try:
+            receive(phone)
+        except (OSError, ValueError) as error:
+            print("Stopped", error)
+        except KeyboardInterrupt:
+            break
+        choice = input("Reconnect after selecting this PC on your phone? Enter = retry, Q = quit, or enter a new phone address > ").strip()
+        if choice.lower() == "q":
+            break
+        phone = choice or phone

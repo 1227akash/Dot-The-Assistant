@@ -113,46 +113,44 @@ internal object GeminiToolMapper {
         return null
     }
 
-    /** Smart fuzzy lookup for finding a contact by spoken name (English, Hindi, or Hinglish). */
+    private val callWords = Regex("""(?i)\b(please|pls|plz|ko|ka|ki|call|phone|ring|dial|karo|kardo|karna|lagao|laga\s*do|milao|कॉल|फोन|को|करो|करदो|लगाओ|मिलाओ|प्लीज)\b""")
+    private val spaces = Regex("""\s+""")
+    private val phoneLayout = Regex("""[\s().-]""")
+    private val normalNumber = Regex("""\+?[0-9]{3,15}""")
+    fun phone(raw: String): String? = raw.replace(phoneLayout,"").takeIf { normalNumber.matches(it) }
+
+    /** A tie across numbers must never be resolved by address book order. */
     fun matchContact(query: String, contacts: List<ContactEntry>): ContactEntry? {
         val raw = query.trim().lowercase()
-        if (raw.isEmpty() || contacts.isEmpty()) return null
-        val cleaned = raw
-            .replace(Regex("""\b(please|pls|plz|ko|ka|ki|call|phone|ring|dial|karo|kardo|karna|lagao|laga\s*do|milao)\b"""), " ")
-            .replace(Regex("""(कॉल|फोन|को|करो|करदो|लगाओ|मिलाओ|प्लीज)"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-        val q = cleaned.ifEmpty { raw }
-        val qCompact = compact(q)
-
-        // 1. Exact full name
-        contacts.firstOrNull { it.name.lowercase() == q }?.let { return it }
-        // 2. Compact exact name
-        if (qCompact.isNotEmpty()) {
-            contacts.firstOrNull { compact(it.name) == qCompact }?.let { return it }
+        val q = raw.replace(callWords, " ").replace(spaces," ").trim().ifEmpty { raw }
+        if (q.isEmpty()) return null
+        val joined = q.replace(" ","")
+        val first = q.substringBefore(" ")
+        var rank = 0
+        var best: ContactEntry? = null
+        var tied = false
+        for (entry in contacts) {
+            val name = entry.name.trim().lowercase()
+            val score = when {
+                name == raw -> 6
+                name == q -> 5
+                name.replace(" ","") == joined -> 4
+                q in name.split(' ') -> 3
+                q.length >= 3 && name.contains(q) -> 2
+                first != q && first.length >= 3 && first in name.split(' ') -> 1
+                else -> continue
+            }
+            if (score > rank) {
+                rank = score
+                best = entry
+                tied = false
+            } else if (score == rank && phone(best!!.phone) != phone(entry.phone)) tied = true
         }
-        // 3. Exact first/last word match (e.g. "aman" -> "Aman Verma")
-        contacts.firstOrNull { entry ->
-            entry.name.lowercase().split(Regex("\\s+")).any { it == q }
-        }?.let { return it }
-        // 4. Prefix match
-        contacts.firstOrNull { it.name.lowercase().startsWith(q) }?.let { return it }
-        // 5. Contains match (prefer shortest name)
-        contacts.filter { it.name.lowercase().contains(q) }
-            .minByOrNull { it.name.length }?.let { return it }
-        if (qCompact.length >= 3) {
-            contacts.filter { compact(it.name).contains(qCompact) }
-                .minByOrNull { it.name.length }?.let { return it }
-        }
-        // 6. Fallback: match by first meaningful token (e.g. "aman bhai" -> "Aman")
-        val firstWord = q.split(Regex("\\s+")).firstOrNull { it.length >= 2 }
-        if (firstWord != null && firstWord != q) {
-            contacts.firstOrNull { entry ->
-                entry.name.lowercase().split(Regex("\\s+")).any { it == firstWord }
-            }?.let { return it }
-        }
-        return null
+        return best.takeUnless { tied }
     }
+
+    fun exactContact(query: String, entry: ContactEntry) =
+        query.trim().equals(entry.name.trim(), ignoreCase = true)
 
     fun map(name: String, args: JSONObject, epoch: Long, frameW: Int, frameH: Int): Action {
         when (name) {

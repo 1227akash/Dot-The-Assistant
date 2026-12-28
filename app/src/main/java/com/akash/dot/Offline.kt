@@ -9,7 +9,8 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.*
 import android.provider.AlarmClock
-import android.provider.ContactsContract
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.speech.*
 import android.widget.Toast
 import com.akash.dot.skydive.DeviceControls
@@ -25,8 +26,9 @@ internal object LocalCommands {
         return if (heard.length == prefix.length || heard[prefix.length] in " ,.") heard.drop(prefix.length).trimStart(' ', ',', '.') else null
     }
 
+    private val equation = Regex("""(-?\d+(?:\.\d+)?)\s*([+*/×÷-])\s*(-?\d+(?:\.\d+)?)""")
     fun calculate(input: String): String? {
-        val match = Regex("""(-?\d+(?:\.\d+)?)\s*([+*/×÷-])\s*(-?\d+(?:\.\d+)?)""").matchEntire(input.trim()) ?: return null
+        val match = equation.matchEntire(input.trim()) ?: return null
         val (a, op, b) = match.destructured
         val x = a.toDouble()
         val y = b.toDouble()
@@ -39,19 +41,21 @@ internal object LocalCommands {
         return if (value.isFinite()) value.toString().removeSuffix(".0") else "Undefined"
     }
 
-    fun minutes(text: String) = Regex("""timer (\d{1,4})(?: minutes?)?""").matchEntire(text)?.groupValues?.get(1)?.toInt()?.takeIf { it in 1..1440 }
+    private val timerPattern = Regex("""timer (\d{1,4})(?: minutes?)?""")
+    fun minutes(text: String) = timerPattern.matchEntire(text)?.groupValues?.get(1)?.toInt()?.takeIf { it in 1..1440 }
 
-    /** Extracts a contact name from English, Hindi, or Hinglish calling commands. */
-    fun extractCallTarget(raw: String): String? {
-        val s = raw.trim()
-        if (s.isEmpty()) return null
-        val patterns = listOf(
+    private val patterns = listOf(
             Regex("""(?i)^(?:call|phone)\s+(?:karo|kardo|kar\s*do|lagao|laga\s*do|milao)\s+(.+?)(?:\s+ko)?$"""),
             Regex("""(?i)^(.+?)\s+ko\s+(?:call|phone)\s*(?:karo|kardo|kar\s*do|lagao|laga\s*do|milao)?$"""),
             Regex("""(?i)^(?:call|dial|phone|ring)\s+(?:to\s+)?(.+?)(?:\s+(?:please|pls|now))?$"""),
             Regex("""^(.+?)\s+को\s+(?:कॉल|फोन)\s*(?:करो|करदो|लगाओ|मिलाओ)?$"""),
             Regex("""^(?:कॉल|फोन)\s*(?:करो|लगाओ)?\s+(.+?)(?:\s+को)?$""")
         )
+
+    /** Extracts a contact name from English, Hindi, or Hinglish calling commands. */
+    fun extractCallTarget(raw: String): String? {
+        val s = raw.trim()
+        if (s.isEmpty()) return null
         for (p in patterns) {
             val m = p.matchEntire(s) ?: continue
             val candidate = m.groupValues[1].trim()
@@ -62,24 +66,30 @@ internal object LocalCommands {
         return null
     }
 
+    private val whitespace = Regex("""\s+""")
+    private val percentages = Regex("""-?\d+(?:\.\d+)?""")
+    private val speakerOff = setOf("off","band","bando","disable","hata","बंद","हटाओ")
+    private val speakerOn = setOf("on","me","mein","par","pe","karo","kardo","put","enable","चालू","ऑन","पर","करो")
+    private val volumeWords = setOf("volume","vol","awaaz","aawaz","awaz","आवाज़","आवाज","वॉल्यूम")
     /** Parses English, Hindi, or Hinglish speakerphone commands. */
     fun speakerCommand(raw: String): Boolean? {
-        val t = raw.trim().lowercase().replace(Regex("""\s+"""), " ")
+        val t = raw.trim().lowercase().trimEnd('.','।','!','?').replace(whitespace, " ")
         if (t.isEmpty()) return null
         val hasSpeaker = t.contains("speaker") || t.contains("specker") || t.contains("spacker") ||
             t.contains("स्पीकर") || t.contains("handsfree") || t.contains("hands-free")
         if (t in setOf("earpiece", "normal mode", "handset")) return false
         if (!hasSpeaker) return null
+        val words = t.split(" ")
         return when {
-            listOf("off", "band", "bando", "disable", "hata", "बंद", "हटाओ").any { t.contains(it) } -> false
-            listOf("on", "me", "mein", "par", "pe", "karo", "kardo", "put", "enable", "चालू", "ऑन", "पर", "करो").any { t.contains(it) } -> true
+            words.any { it in speakerOff } -> false
+            words.any { it in speakerOn } -> true
             else -> null
         }
     }
 
     /** Parses English, Hindi, or Hinglish volume commands including percentages and stream selection. */
     fun volumeCommand(raw: String): VolumeRequest? {
-        val t = raw.trim().lowercase().replace(Regex("""\s+"""), " ")
+        val t = raw.trim().lowercase().trimEnd('.','।','!','?').replace(whitespace, " ")
         val stream = when {
             t.contains("ring") || t.contains("ringer") -> "ring"
             t.contains("call") || t.contains("voice") -> "call"
@@ -93,12 +103,14 @@ internal object LocalCommands {
         if (t in setOf("unmute", "volume unmute", "unmute volume")) {
             return VolumeRequest(DeviceControls.VolumeAction.UNMUTE, stream)
         }
-        val hasVol = t.contains("volume") || t.contains("vol") || t.contains("awaaz") || t.contains("aawaz") || t.contains("awaz") || t.contains("आवाज़") || t.contains("आवाज") || t.contains("वॉल्यूम")
-        if (!hasVol) return null
-        val pctMatch = Regex("""(\d{1,3})\s*%?""").find(t)
+        if (t.split(' ').none { it in volumeWords }) return null
+        val number = percentages.find(t)
+        if (number != null) {
+            val level = number.value.toIntOrNull() ?: return null
+            if (level !in 0..100 || number.next() != null) return null
+            return VolumeRequest(DeviceControls.VolumeAction.SET,stream,level)
+        }
         return when {
-            pctMatch != null && pctMatch.groupValues[1].toIntOrNull() in 0..100 ->
-                VolumeRequest(DeviceControls.VolumeAction.SET, stream, pctMatch.groupValues[1].toInt())
             listOf("full", "max", "maximum", "100").any { t.contains(it) } ->
                 VolumeRequest(DeviceControls.VolumeAction.MAX, stream)
             t.contains("unmute") -> VolumeRequest(DeviceControls.VolumeAction.UNMUTE, stream)
@@ -113,86 +125,82 @@ internal object LocalCommands {
     }
 }
 
-internal fun Activity.runLocal(raw: String, batch: Boolean = false, next: () -> Unit = {}): String {
+internal enum class Outcome { DONE, OPENED, FAILED }
+internal data class StepResult(val message: String, val outcome: Outcome = Outcome.DONE)
+
+internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false): StepResult {
+    fun fail(message: String) = StepResult(message,Outcome.FAILED)
     val text = raw.trim().lowercase()
-    localAnswer(raw)?.let { next(); return it }
-    when {
-        text.startsWith("note ") -> {
-            val notes = GeminiConfig(this,"local_notes")
-            val value = listOfNotNull(notes.apiKey(),raw.trim().drop(5)).joinToString("\n")
-            if (value.length>4000) return "Notes full. Edit in Memory first."
-            notes.saveKey(value)
-            next()
-            return "Note saved"
+    val answer = if (Recall.topic(text) != null) withContext(Dispatchers.IO) { localAnswer(raw) } else localAnswer(raw)
+    answer?.let { return StepResult(it) }
+    if (text.startsWith("note ")) {
+        return withContext(Dispatchers.IO) {
+            val notes = GeminiConfig(this@runLocal,"local_notes")
+            synchronized(noteLock) {
+                val old = notes.apiKey()
+                check(old != null || !notes.hasKey)
+                val value = listOfNotNull(old,raw.trim().drop(5)).joinToString("\n")
+                if (value.length > 4000) fail("Notes full. Edit in Memory first.")
+                else { notes.saveKey(value); StepResult("Note saved") }
+            }
         }
+    }
+    if (text.startsWith("open ")) {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val info = withContext(Dispatchers.IO) {
+            packageManager.queryIntentActivities(launcher,0).singleOrNull {
+                it.loadLabel(packageManager).toString().equals(text.drop(5).trim(),true)
+            }?.activityInfo
+        } ?: return fail("Use the exact, unique app name")
+        startActivity(launcher.setClassName(info.packageName,info.name))
+        return StepResult("Opened · " + raw.trim().drop(5), Outcome.OPENED)
     }
     LocalCommands.speakerCommand(raw)?.let { on ->
         val ok = DeviceControls.setSpeakerphone(this, on)
-        if (ok) next()
-        return if (ok) (if (on) "Speaker turned ON" else "Speaker turned OFF")
-        else "Could not switch speaker (Android may require tapping Speaker on the call screen)"
+        return if (ok) StepResult(if (on) "Speaker turned ON" else "Speaker turned OFF")
+        else fail("Could not switch speaker. Try the call screen.")
     }
     LocalCommands.volumeCommand(raw)?.let { req ->
-        return DeviceControls.adjustVolume(this, req.action, req.stream, req.level).also { if (it != "Audio unavailable") next() }
+        val result = DeviceControls.adjustVolume(this,req.action,req.stream,req.level)
+        return if (result == "Audio unavailable") fail(result) else StepResult(result)
     }
     LocalCommands.extractCallTarget(raw)?.let { target ->
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 31)
-            return "Allow Contacts & Calling permission, then try again"
+            val permissions = if (batch || studio.getBoolean("protective",false)) arrayOf(Manifest.permission.READ_CONTACTS)
+                else arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+            requestPermissions(permissions,31)
+            return fail("Allow Contacts and retry")
         }
-        val contacts = ArrayList<GeminiToolMapper.ContactEntry>()
-        runCatching {
-            contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(
-                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                    ContactsContract.CommonDataKinds.Phone.NUMBER
-                ), null, null, null
-            )?.use { c ->
-                val ni = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val pi = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while (c.moveToNext() && contacts.size < 2000) {
-                    val n = if (ni >= 0) c.getString(ni)?.trim().orEmpty() else ""
-                    val num = if (pi >= 0) c.getString(pi)?.trim().orEmpty() else ""
-                    if (n.isNotEmpty() && num.isNotEmpty()) contacts.add(GeminiToolMapper.ContactEntry(n, num))
-                }
-            }
-        }
-        val match = GeminiToolMapper.matchContact(target, contacts)
-            ?: return "Contact '$target' not found"
-        val cleaned = match.phone.replace(Regex("[^+0-9*#]"), "")
-        if (cleaned.isEmpty()) return "No valid phone number for ${match.name}"
-        val direct = !batch && !studio.getBoolean("protective",false) && checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val match = withContext(Dispatchers.IO) { lookupNumber(target) }
+            ?: return fail("No unique match for '$target'. Use a full contact name.")
+        val number = GeminiToolMapper.phone(match.phone) ?: return fail("No valid phone number for " + match.name)
+        val direct = !batch && GeminiToolMapper.exactContact(target,match) && !studio.getBoolean("protective",false) &&
+            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
-        startActivity(Intent(action, Uri.parse("tel:$cleaned")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        if (batch || studio.getBoolean("protective",false)) return "Review number in dialer · " + match.name
-        return if (direct) "Calling ${match.name}…" else "Opened dialer for ${match.name} (allow Direct Calling for instant dial)"
+        startActivity(Intent(action, Uri.fromParts("tel",number,null)))
+        return StepResult(if (direct) "Calling " + match.name else "Review number in dialer · " + match.name, Outcome.OPENED)
     }
     val minutes = LocalCommands.minutes(text)
     when {
         text == "alarm" -> startActivity(Intent(AlarmClock.ACTION_SET_ALARM))
         minutes != null -> startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH,minutes*60))
-        text.startsWith("open ") -> {
-            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val info = packageManager.queryIntentActivities(launcher,0).singleOrNull {
-                it.loadLabel(packageManager).toString().equals(text.drop(5),true)
-            } ?: return "Use the exact, unique app name"
-            startActivity(launcher.setClassName(info.activityInfo.packageName,info.activityInfo.name))
-        }
         text in listOf("torch on","torch off") -> {
-            if(checkSelfPermission("android.permission.CAMERA") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf("android.permission.CAMERA"),30)
-                return "Grant camera permission, then retry"
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.CAMERA),30)
+                return fail("Grant camera permission, then retry")
             }
             val camera = getSystemService(CameraManager::class.java)!!
-            val id = camera.cameraIdList.firstOrNull { camera.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true } ?: return "No flash"
+            val id = withContext(Dispatchers.IO) {
+                camera.cameraIdList.firstOrNull { camera.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true }
+            } ?: return fail("No flash")
             camera.setTorchMode(id,text.endsWith("on"))
-            next()
+            return StepResult("Torch " + text.substringAfter(' '))
         }
-        else -> return "Try a command shown above"
+        else -> return fail("Unknown command · check the examples")
     }
-    return "Done · complete any system prompt"
+    return StepResult("Opened · complete any system prompt",Outcome.OPENED)
 }
+private val noteLock = Any()
 
 /** Device-only speech. Never dispatch a command from background audio. */
 class WakeService : Service(), RecognitionListener {

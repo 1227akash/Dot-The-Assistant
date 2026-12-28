@@ -6,9 +6,11 @@ internal object GuidePolicy {
         is GeminiToolMapper.Action.Dispatch -> action.method in setOf("skydive_label","skydive_ink")
         else -> false
     }
-    fun sensitive(text: String) = Regex(
-        """(?i)(?:\b(?:send|delete|erase|transfer|pay|submit|purchase|install|uninstall|approve|allow|confirm|buy|grant|otp|password|pin)\b|भेजें|भेजो|हटाएं|भुगतान|पासवर्ड|अनुमति)"""
-    ).containsMatchIn(text)
+    private val restricted = Regex(
+        """(?i)(?:\b(?:send|delete|erase|transfer|pay|submit|purchase|install|uninstall|approve|allow|confirm|buy|grant|otp|password|pin|passcode|cvv|checkout|remove|trash|share|forward|bhejo|bhugtan)\b|भेजें|भेजो|हटाएं|भुगतान|पासवर्ड|अनुमति|पिन|ओटीपी|शेयर|खरीदें)"""
+    )
+    private val code = Regex("""\d{4,8}""")
+    fun sensitive(text: String) = restricted.containsMatchIn(text.replace('_',' ')) || code.matches(text.trim())
     fun guarded(action: GeminiToolMapper.Action): Boolean = when (action) {
         is GeminiToolMapper.Action.CallContact -> true
         is GeminiToolMapper.Action.GalleryAction -> action.action in setOf("delete","share")

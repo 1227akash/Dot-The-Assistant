@@ -19,6 +19,17 @@ Open **Dot Studio** from the three-dot menu outside Live. Quick Commands works w
 | Protective Assistant | Enable it in Privacy & Security. Try a local contact call, then request a Live coordinate tap. | Local calls open the dialer. Live direct calls, raw coordinate taps and selected sensitive actions are blocked. Label matching cannot recognise every risky action. Use Screen Tutor for read-only guidance. |
 | Local briefing | Enter `briefing` or open Studio. | Date and battery, next Android alarm and daily cloud allowance appear when available. Battery below or equal to 20% adds an offline suggestion. |
 
+## Response and reliability checks
+
+- Run three arithmetic steps and check that each appears in order. The configured delay between completed local steps is 160 ms. This is a scheduling interval, not a device benchmark. A failed step shows Retry and holds the rest of the plan. Opening an external app pauses before the next step.
+- Edit a routine without saving and check that each numbered button reflects the new text. During teaching, try an unknown command. It should not be added to the lesson.
+- Create two sample contacts with the same name and different numbers. Dot should request a more specific name. Partial matches open the dialer for review. Test with dummy numbers only.
+- When rescheduling or cancelling a routine, verify that the old alarm is ignored. An automatic volume change more than an hour late becomes a review notification.
+- Check a one-word Live answer, a long answer and an interruption. Verify the final syllable plays before the listening indicator returns. Switch apps during guidance and confirm an old target is discarded.
+- Enable reduced motion and check the cursor near each corner, including at 125% size. Rotate the display and stop Live during a screen update.
+- Use matching phone and desktop sources. Check connection loss, missing acknowledgement and slide commands with and without presentation focus.
+- Test memory lookup with more than ten facts, then start another Developer Mode check before the previous request finishes. Results must belong to the latest request.
+
 ## Windows build
 
 Use JDK 21, Android platform 37.0, Build Tools 36.0.0 and the checked-in Gradle wrapper. Configure ANDROID_HOME and JAVA_HOME first. From the root in PowerShell run
