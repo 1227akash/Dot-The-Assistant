@@ -10,8 +10,8 @@ android {
         applicationId = "com.akash.dot"
         minSdk = 33
         targetSdk = 37
-        versionCode = 19
-        versionName = "3.5.0"
+        versionCode = 20
+        versionName = "3.5.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

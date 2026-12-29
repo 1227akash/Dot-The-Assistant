@@ -1,6 +1,12 @@
 # Changelog
 
-## 3.5.0 · source preview · version code 17
+## 3.5.1 · version code 20
+
+- Verify the foreground app and WhatsApp conversation before reporting success. Use a contact name or the position of a visible chat.
+- Show local status for recognized device commands instead of premature spoken confirmations.
+- Validate saved screenshot dimensions and format, recover from capture timeouts and continue listening in wake mode after supported commands.
+
+## 3.5.0 · version code 19
 
 This update combines the following work in one Android build. The intermediate versions below group changes by milestone. No tags or release assets have been published for these milestones.
 
