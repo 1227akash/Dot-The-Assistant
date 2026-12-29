@@ -1,0 +1,35 @@
+name: DOT network recovery verification
+on:
+  push:
+    branches: [build/live-recovery-353]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 89f13c79358641f67dcef5d797ce099fef1d602b
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"'
+      - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - run: |
+          python - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          suites=[ET.parse(f).getroot() for f in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
+          print("Total unit tests:", sum(int(s.get('tests')) for s in suites))
+          assert suites
+          PY
+          sha256sum app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-dot-353
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
