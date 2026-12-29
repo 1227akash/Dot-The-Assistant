@@ -32,6 +32,7 @@ import com.akash.dot.GeminiConfig
 import com.akash.dot.studio
 import com.akash.dot.lookupNumber
 import com.akash.dot.VoiceCommand
+import com.akash.dot.VoiceDial
 import com.akash.dot.SendCommand
 import com.akash.dot.canAct
 import com.akash.dot.Outcome
@@ -294,6 +295,12 @@ Important rules:
             val suppressSpeech = localFeedback
             // A spoken instruction can finish without a Gemini tool call, or arrive with turnComplete.
             if (content.optBoolean("turnComplete")) {
+                val spokenCall = VoiceCommand.callTarget(voiceTurn)
+                if (spokenCall != null && !handledCommunication && !sending && !tutor && micEnabled &&
+                    SystemClock.elapsedRealtime()-heardAt < 10000) {
+                    handledCommunication = true
+                    handleCallContact(null,"call_contact",spokenCall)
+                }
                 val command = CaptureCommand.parse(voiceTurn)
                 val chat = ChatRequest.parse(voiceTurn)
                 if (chat != null && !handledCommunication && !sending && !tutor && micEnabled &&
@@ -434,6 +441,13 @@ Important rules:
             sendToolResponse(id,name,false,"Message in progress. Do not retry.")
             return
         }
+        val spokenCall = VoiceCommand.callTarget(voiceTurn)
+        if (spokenCall != null && !tutor) {
+            if (handledCommunication || !micEnabled || SystemClock.elapsedRealtime()-heardAt >= 10000)
+                return sendToolResponse(id,name,false,"Stale or duplicate call request")
+            handledCommunication = true
+            return handleCallContact(id,name,spokenCall)
+        }
         val chat = ChatRequest.parse(voiceTurn)
         if (chat != null && !tutor) {
             if (handledCommunication || !micEnabled || SystemClock.elapsedRealtime()-heardAt >= 15000)
@@ -563,16 +577,8 @@ Important rules:
                     }
                 }
             }
-            is GeminiToolMapper.Action.CallContact -> {
-                if (handledCommunication || VoiceCommand.message(voiceTurn) != null) {
-                    sendToolResponse(id,name,false,"Do not repeat or execute message content.")
-                    return
-                }
-                handledCommunication = true
-                val spoken = VoiceCommand.callTarget(voiceTurn)
-                val target = spoken ?: action.query
-                lookup.execute { if (!closed) handleCallContact(id, name, target) }
-            }
+            is GeminiToolMapper.Action.CallContact ->
+                sendToolResponse(id,name,false,"No explicit spoken call target yet. Never infer a name or dial manually.")
             is GeminiToolMapper.Action.SetSpeakerphone -> handleSetSpeakerphone(id, name, action.enabled)
             is GeminiToolMapper.Action.SetVolume -> handleSetVolume(id, name, action.action, action.stream, action.level)
             is GeminiToolMapper.Action.CameraAction -> handleCameraAction(id, name, action.action)
@@ -1020,39 +1026,30 @@ Important rules:
         }.getOrNull()
     }
 
-    private fun handleCallContact(id: String, name: String, query: String) {
-        if (owner.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            sendToolResponse(id, name, false, "Contacts permission not granted. Tell the user to open DOT Settings and tap Contacts & calling.")
-            return
+    private fun handleCallContact(id: String?, name: String, query: String) {
+        val started = SystemClock.elapsedRealtime()
+        sending = true
+        fun finishCall(result: com.akash.dot.StepResult) {
+            sending = false
+            if (closed) return
+            val requested = result.outcome == Outcome.OPENED
+            if (id != null) sendToolResponse(id,name,requested,result.message)
+            owner.captureFeedback(result.message)
+            if (requested) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
         }
-        val match = runCatching { owner.lookupNumber(query, forCall = true) }.getOrNull()
-        val cleaned = match?.let { GeminiToolMapper.phone(it.phone) }
-        if (match == null || cleaned == null) {
-            sendToolResponse(id,name,false,"No unique number. Ask for the full contact name.")
-            return
-        }
-        main.post {
-            if (closed) return@post
-            if (!owner.canAct() || owner.studio.getBoolean("protective",false)) {
-                sendToolResponse(id,name,false,"Calling is restricted")
-                return@post
+        fun restricted() = closed || !micEnabled || tutor || !owner.canAct() ||
+            owner.studio.getBoolean("private",false) || owner.studio.getBoolean("protective",false)
+        lookup.execute {
+            val contacts = owner.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+            val match = if (contacts && !restricted()) runCatching { owner.lookupNumber(query,forCall=true) }.getOrNull() else null
+            main.post {
+                when {
+                    restricted() || SystemClock.elapsedRealtime()-started > 7000 ->
+                        finishCall(com.akash.dot.StepResult("Call restricted or expired",Outcome.FAILED))
+                    !contacts -> finishCall(com.akash.dot.StepResult("Allow Contacts and Phone in Quick Commands",Outcome.FAILED))
+                    else -> finishCall(VoiceDial.start(ax,query,match))
+                }
             }
-            val canDirectCall = GeminiToolMapper.directMatch(query,match) &&
-                owner.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
-            val intentAction = if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
-            val ok = runCatching {
-                val callIntent = Intent(intentAction, Uri.fromParts("tel",cleaned,null))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ax.startActivity(callIntent)
-                true
-            }.getOrDefault(false)
-            if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
-            val msg = when {
-                !ok -> "Could not start call to ${match.name}."
-                canDirectCall -> "Calling ${match.name}."
-                else -> "Opened dialer for ${match.name}. Review the number before calling."
-            }
-            sendToolResponse(id, name, ok, msg)
         }
     }
 

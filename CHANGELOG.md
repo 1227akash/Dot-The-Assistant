@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.5.2 · version code 21
+
+- Match short spoken names against the most recent outgoing call, including unanswered attempts.
+- Use the same call dispatcher in Quick Commands, wake mode and Live. Ignore a duplicate number for five seconds.
+
 ## 3.5.1 · version code 20
 
 - Verify the foreground app and WhatsApp conversation before reporting success. Use a contact name or the position of a visible chat.

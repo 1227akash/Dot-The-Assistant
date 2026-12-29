@@ -7,7 +7,7 @@ internal object CommandFeedback {
     fun openWhatsApp(raw: String) = whatsApp.matches(raw.trim()) && imperative.containsMatchIn(raw.trim())
     fun local(text: String): Boolean {
         val words = text.trim()
-        return ChatRequest.parse(words) != null || CaptureCommand.parse(words)?.op?.let { it != CaptureOp.PAUSE } == true ||
+        return com.akash.dot.VoiceCommand.callTarget(words) != null || ChatRequest.parse(words) != null || CaptureCommand.parse(words)?.op?.let { it != CaptureOp.PAUSE } == true ||
             imperative.containsMatchIn(words)
     }
 }

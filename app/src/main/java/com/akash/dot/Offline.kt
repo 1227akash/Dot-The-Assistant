@@ -245,14 +245,7 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
             return fail("Allow Contacts and retry")
         }
         val match = withContext(Dispatchers.IO) { lookupNumber(target, forCall = true) }
-            ?: return fail("No unique match for '$target'. Use a full contact name.")
-        val number = GeminiToolMapper.phone(match.phone) ?: return fail("No valid phone number for " + match.name)
-        if (!canAct()) return fail("Unlock your phone first")
-        val direct = !batch && GeminiToolMapper.directMatch(target,match) && !studio.getBoolean("protective",false) &&
-            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
-        val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
-        startActivity(Intent(action, Uri.fromParts("tel",number,null)))
-        return StepResult(if (direct) "Calling " + match.name else "Review number in dialer · " + match.name, Outcome.OPENED)
+        return VoiceDial.start(this,target,match,batch)
     }
     val minutes = LocalCommands.minutes(text)
     when {
@@ -379,6 +372,24 @@ class WakeService : Service(), RecognitionListener {
             if (single || stopped) return finishListening()
             idleRetries = 0
             handler.postDelayed({ listen() },400)
+        }
+        val call = VoiceCommand.callTarget(command)
+        if (awakened && call != null && VoiceCommand.reliable(confidence) &&
+            studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false) &&
+            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            val requestedAt = SystemClock.elapsedRealtime()
+            Thread({
+                val match = runCatching { lookupNumber(call,forCall=true) }.getOrNull()
+                handler.post {
+                    if (stopped || SkydiveForeground.active != null || studio.getBoolean("private",false) ||
+                        SystemClock.elapsedRealtime()-requestedAt > 7000) return@post finishListening()
+                    val result = VoiceDial.start(ax ?: this,call,match)
+                    Toast.makeText(applicationContext,result.message,Toast.LENGTH_SHORT).show()
+                    finishListening()
+                }
+            },"DOT-RecentCall").start()
+            return
         }
         if (ax != null && awakened && chat != null && VoiceCommand.reliable(confidence) &&
             studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false)) {

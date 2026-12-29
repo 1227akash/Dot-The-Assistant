@@ -33,12 +33,17 @@ internal object VoiceCommand {
         return Dictation(recipient,body,smsChannel.containsMatchIn(channel))
     }
 
-    private val call = Regex("""(?i)^(?:call|phone|dial|ring|कॉल|फोन|फ़ोन)\s+(?:(?:to|karo|kar\s*do|kar|lagao|laga\s*do|milao|करो|कर\s*दो|कर|लगाओ|लगा\s*दो|मिलाओ)\s+)?$NAME(?:\s+(?:ko|को|please|pls|now))?$""")
-    private val callLast = Regex("""(?i)^$NAME\s+(?:ko|को)\s+(?:call|phone|कॉल|फोन|फ़ोन)(?:\s*(?:karo|kar\s*do|kar|lagao|laga\s*do|milao|करो|कर\s*दो|कर|लगाओ|लगा\s*दो|मिलाओ))?$""")
+    private val call = Regex("""(?i)^(?:call|phone|dial|ring|कॉल|फोन|फ़ोन)\s+(?:(?:to|karo|kar\s*(?:do|de)|kar|lagao|laga(?:\s*(?:do|de))?|milao|करो|कर\s*(?:दो|दे)|कर|लगाओ|लगा(?:\s*(?:दो|दे))?|मिलाओ)\s+)?$NAME(?:\s+(?:ko|को|please|pls|now))?$""")
+    private val callLast = Regex("""(?i)^$NAME\s+(?:ko|को)\s+(?:call|phone|कॉल|फोन|फ़ोन)(?:\s*(?:karo|kar\s*(?:do|de)|kar|lagao|laga(?:\s*(?:do|de))?|milao|करो|कर\s*(?:दो|दे)|कर|लगाओ|लगा(?:\s*(?:दो|दे))?|मिलाओ))?$""")
+    private val shortCall = Regex("""(?i)^$NAME\s+(?:call|phone|कॉल|फोन|फ़ोन)\s+(?:karo|kar(?: do| de)?|lagao|laga(?: do| de)?|करो|कर(?: दो| दे)?|लगाओ|लगा(?: दो| दे)?)$""")
     fun callTarget(raw: String): String? {
-        val text = raw.trim().trimEnd('.', '!', '?', '।', ',').trim().removePrefix("please ").removePrefix("Please ")
-        val target = (callLast.matchEntire(text) ?: call.matchEntire(text))?.groupValues?.get(1) ?: return null
-        return target.takeUnless { negative.containsMatchIn(it) || it.lowercase() in setOf("volume","speaker","karo","करो","me") }
+        val text = raw.trim().trimEnd('.', '!', '?', '।', ',').trim()
+            .replaceFirst(Regex("""(?i)^(?:(?:hey dot|हे डॉट|dot|डॉट|please|प्लीज)[ ,]+)+"""),"")
+            .replace(Regex("""\s+""")," ")
+        if (text.length > 120 || message(text) != null ||
+            Regex("""(?i)(?:^| )(?:नही|न|मत|नहीं|नहीं करना|नहीं करो|nahi|mat|never|cancel|रद्द|don't|do not|not|और|and|then|फिर|message|मैसेज|sms|whatsapp|व्हाट्सएप|video|वीडियो)(?: |$)""").containsMatchIn(text)) return null
+        val target = (callLast.matchEntire(text) ?: shortCall.matchEntire(text) ?: call.matchEntire(text))?.groupValues?.get(1) ?: return null
+        return target.takeUnless { negative.containsMatchIn(it) || it.lowercase() in setOf("volume","speaker","karo","करो","me","कर","कर दे","कर दो","दे","दो","de","do","लगा","लगाओ","लगा दो","kar","kar do","kar de","history","log","back","recording","लिस्ट","रिकॉर्डिंग","बंद","settings","contacts","list","सेटिंग","सेटिंग्स","कॉल","फोन","phone","call","को","ko","milao","मिलाओ") }
     }
 
     fun reliable(confidence: Float?) = confidence == null || confidence == -1f || confidence in 0.65f..1f

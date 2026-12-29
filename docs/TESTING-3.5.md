@@ -63,7 +63,7 @@ Use dedicated test contacts and accounts you control. Disable carrier sending un
 
 ## Calls and video selection
 
-- Use controlled contacts named Aman Junior CVRU and Aman. Check first-name ranking with history denied, tied and unequal. An alias overrides frequency. Verify that SMS and WhatsApp ignore call frequency.
+- Use controlled contacts named Aman Junior CVRU and Aman. Test prefix matching with a newer unanswered outgoing call and ten older calls to a different number. Reverse the order and repeat with identical labels. Ignore incoming calls. Check denied history, an explicit alias, the wake phrase, a muted Live session and duplicate dispatch. Verify no real calls in automation, and that messages never use call history.
 - Test “अमन को कॉल कर” in Quick Commands and Live. Verify direct calls only with permission, an unlocked device and Protective Assistant off.
 - Test YouTube in Hindi and English with a named video, an ordinal position, a sponsored result and no match. Verify the selected title and actual playback separately. Touch the screen during loading to cancel selection.
 - Check an already playing video with pause and resume. Use Screen Tutor to confirm that selecting video cards remains blocked. Verify that a change of focused window cancels a pending visible-card tap.

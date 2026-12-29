@@ -471,8 +471,9 @@ class StudioActivity : ComponentActivity() {
                     }.show()
             }
         }
-        label("For shared first names, optionally rank numbers by connected outgoing calls on this phone. Ties need a full name. If Android denies call history, use Voice names.",13f,fgMuted)
-        button("Allow call history for frequent names") {
+        label("Say “अम को कॉल कर” to use the newest matching outgoing number. Grant Contacts, Phone and Call history. If Android blocks history, set a Voice name.",13f,fgMuted)
+        val hasHistory = checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        button(if (hasHistory) "Recent call history · allowed" else "Allow recent call history") {
             requestPermissions(arrayOf(android.Manifest.permission.READ_CALL_LOG),33)
         }
         button("Allow direct calls") {
