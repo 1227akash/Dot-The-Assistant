@@ -32,9 +32,17 @@ The download links above still point to the published release. For the new sourc
 
 Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Simplified into 7 easy-to-understand panels: **Privacy & Security**, **AI & Vision**, **Quick Commands**, **Routines**, **Notes & Memory**, **Usage & Limits**, and **Laptop Remote**. Start with local commands like `call Aman`, `speaker on`, `volume 50%`, `timer 10`, or `note Buy milk`. See the [changelog](CHANGELOG.md) for details.
 
+### YouTube and visible videos
+
+In Quick Commands or Live, try **YouTube par cricket highlights chalao** or **play cricket highlights on YouTube**. Dot opens YouTube results and looks for a matching card for up to seven seconds. Enable DOT Controls to let Dot select the video. Touch the screen to take over. If Android opens a browser or YouTube exposes no matching card, choose a video yourself.
+
+In Live, say **दूसरा वीडियो चलाओ** or **play the first video** while sharing a list of videos. Dot looks for visible, labelled cards and uses their click actions. If a YouTube card lacks a working click action, Dot can tap within its visible bounds. Resume and pause still use media controls. A tap does not prove the video started playing.
+
 ### Voice calls and messages
 
 In **Dot Studio → Quick Commands**, grant Contacts and Phone for calls. Choose your installed dictation language. Use **Voice names** to map the exact spelling your recognizer returns to a saved full name, e.g. `अमन = Aman Verma`. A saved mapping takes priority. Clear its line to remove it. Use a number with country code for WhatsApp.
+
+Try **अमन को कॉल कर** for a contact such as Aman Junior CVRU. First-name lookup checks whole first names, including a basic Hindi-to-Latin spelling. For custom spellings use Voice names. With **Allow call history for frequent names** enabled in Quick Commands, Dot can resolve multiple matching numbers by the highest count of outgoing calls with a recorded duration above zero. Counts are computed locally, only for ambiguous calls. Messages do not use call history. Android may restrict this permission. If the counts tie or are unavailable, use a full name or an explicit voice name.
 
 Tap **Speak once** or start the wake word. Keep Quick Commands visible and unlocked. Partial words appear as a preview. Final results run by default unless the recognizer reports low confidence. Switch off **Run clear final voice commands immediately** for manual review. Background notifications require review. For a message, put the recipient first, then the send instruction and text. Words like “then” inside the message are literal. Use one message per command. Live needs a complete current voice transcript to use its message tool.
 
@@ -73,6 +81,7 @@ Dot can read shared content and take actions on your behalf. AI can choose the w
 | Microphone and screen sharing | Sends live audio and shared screen images to Gemini Live. Tool results can include on-screen text. Review [Google’s API terms](https://ai.google.dev/gemini-api/terms). |
 | Accessibility | Reads interface elements and performs actions such as taps, scrolling and typing. You can disable DOT Controls in Android Settings. |
 | Phone and SMS | Direct calls need Phone permission. Optional SMS access sends explicitly requested carrier messages. If SMS access is unavailable Dot opens a draft. |
+| Optional call history | Reads outgoing numbers locally to rank ambiguous first names. No call log is saved by Dot or sent to the model. |
 | Contacts and media | Enables contact lookup and gallery features. Only grant the access you need. |
 | API key | Studio uses separate keys for each provider. Gemini and Live use the same Google key. The saved copy is encrypted with AES-GCM using Android Keystore. Manage keys in Studio → AI & Vision. |
 

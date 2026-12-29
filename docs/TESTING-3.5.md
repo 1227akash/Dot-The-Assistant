@@ -60,3 +60,10 @@ Use dedicated test contacts and accounts you control. Disable carrier sending un
 3. Say “Aman ko message bhejo ki time then call Rahul”. Inspect the WhatsApp recipient and entire text. Verify one Send tap, no call to Rahul and no SMS. Try the same with a missing accessibility service, a changed chat, changed text, a touch, Protective Assistant and screen lock. Expect no automatic tap in each case.
 4. In Live compare a draft request with a send request. Repeat in Screen Tutor. Verify that a missing current transcript cannot trigger the message tool. Test WhatsApp unavailable and SMS permission denied separately.
 5. Time speech end to first visible action on device. Record the phone model, installed speech pack and WhatsApp version. Host tests do not validate real app view IDs, speech quality, delivery or latency.
+
+## Calls and video selection
+
+- Use controlled contacts named Aman Junior CVRU and Aman. Check first-name ranking with history denied, tied and unequal. An alias overrides frequency. Verify that SMS and WhatsApp ignore call frequency.
+- Test “अमन को कॉल कर” in Quick Commands and Live. Verify direct calls only with permission, an unlocked device and Protective Assistant off.
+- Test YouTube in Hindi and English with a named video, an ordinal position, a sponsored result and no match. Verify the selected title and actual playback separately. Touch the screen during loading to cancel selection.
+- Check an already playing video with pause and resume. Use Screen Tutor to confirm that selecting video cards remains blocked. Verify that a change of focused window cancels a pending visible-card tap.

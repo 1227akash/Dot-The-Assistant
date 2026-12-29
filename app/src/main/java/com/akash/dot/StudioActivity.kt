@@ -394,7 +394,7 @@ class StudioActivity : ComponentActivity() {
     }
 
     private fun offline() {
-        label("Runs straight on your phone without internet:\n• call Aman / Aman ko call karo\n• speaker on / speaker off\n• volume up / down / 50% / mute\n• 24 × 8, timer 10, alarm, torch on/off\n• open Maps, note Buy milk", 13.5f, fgMuted)
+        label("Runs straight on your phone without internet:\n• call Aman / अमन को कॉल कर\n• speaker on / speaker off\n• volume up / down / 50% / mute\n• 24 × 8, timer 10, alarm, torch on/off\n• open Maps, note Buy milk", 13.5f, fgMuted)
         if (teaching) button("Recording lesson · finish & review") {
             teaching = false
             show("Routines")
@@ -451,6 +451,7 @@ class StudioActivity : ComponentActivity() {
         voicePreview = { words -> result.text = if (words.isEmpty()) "" else "Listening… $words" }
         label("Say Aman ko message bhejo ki main aa raha hoon. WhatsApp is the default. Enable Dot Controls to tap Send in a verified chat. Say SMS explicitly for carrier messages.",13f,fgMuted)
         toggle("instantVoice","Run clear final voice commands immediately",defaultValue = true)
+        label("Try YouTube par cricket highlights chalao. In Live, ask for the first or second visible video. Requires DOT Controls.",13f,fgMuted)
         button("Voice names · अमन = Aman Verma") {
             val vault = GeminiConfig(this,"local_aliases")
             memoryTask({ vault.apiKey() ?: if (vault.hasKey) error("Cannot read names") else "" }) { saved ->
@@ -468,6 +469,10 @@ class StudioActivity : ComponentActivity() {
                         else memoryTask({ if (value.isEmpty()) vault.clearKey() else vault.saveKey(value) }) { toast("Voice names saved") }
                     }.show()
             }
+        }
+        label("For shared first names, optionally rank numbers by connected outgoing calls on this phone. Ties need a full name. If Android denies call history, use Voice names.",13f,fgMuted)
+        button("Allow call history for frequent names") {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CALL_LOG),33)
         }
         button("Allow direct calls") {
             requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.CALL_PHONE),31)

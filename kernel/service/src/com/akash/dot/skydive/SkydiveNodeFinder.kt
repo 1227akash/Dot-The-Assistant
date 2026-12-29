@@ -16,7 +16,8 @@ internal object SkydiveNodeFinder {
         val clickable: Boolean = false
     )
 
-    private fun compact(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+    private val punctuation = Regex("""[^\p{L}\p{M}\p{N}]""")
+    private fun compact(s: String): String = s.lowercase().replace(punctuation, "")
 
     private fun nodeTextOrDesc(node: AccessibilityNodeInfo): String {
         val desc = node.contentDescription?.toString()?.trim().orEmpty()

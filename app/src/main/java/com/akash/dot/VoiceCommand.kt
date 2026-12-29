@@ -33,8 +33,8 @@ internal object VoiceCommand {
         return Dictation(recipient,body,smsChannel.containsMatchIn(channel))
     }
 
-    private val call = Regex("""(?i)^(?:call|phone|dial|ring|कॉल|फोन|फ़ोन)\s+(?:(?:to|karo|kar\s*do|lagao|laga\s*do|milao|करो|कर\s*दो|लगाओ|लगा\s*दो|मिलाओ)\s+)?$NAME(?:\s+(?:ko|को|please|pls|now))?$""")
-    private val callLast = Regex("""(?i)^$NAME\s+(?:ko|को)\s+(?:call|phone|कॉल|फोन|फ़ोन)(?:\s*(?:karo|kar\s*do|lagao|laga\s*do|milao|करो|कर\s*दो|लगाओ|लगा\s*दो|मिलाओ))?$""")
+    private val call = Regex("""(?i)^(?:call|phone|dial|ring|कॉल|फोन|फ़ोन)\s+(?:(?:to|karo|kar\s*do|kar|lagao|laga\s*do|milao|करो|कर\s*दो|कर|लगाओ|लगा\s*दो|मिलाओ)\s+)?$NAME(?:\s+(?:ko|को|please|pls|now))?$""")
+    private val callLast = Regex("""(?i)^$NAME\s+(?:ko|को)\s+(?:call|phone|कॉल|फोन|फ़ोन)(?:\s*(?:karo|kar\s*do|kar|lagao|laga\s*do|milao|करो|कर\s*दो|कर|लगाओ|लगा\s*दो|मिलाओ))?$""")
     fun callTarget(raw: String): String? {
         val text = raw.trim().trimEnd('.', '!', '?', '।', ',').trim().removePrefix("please ").removePrefix("Please ")
         val target = (callLast.matchEntire(text) ?: call.matchEntire(text))?.groupValues?.get(1) ?: return null

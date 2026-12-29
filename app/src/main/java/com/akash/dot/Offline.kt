@@ -134,6 +134,17 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
             }
         }
     }
+    com.akash.dot.skydive.VideoActions.query(raw)?.let { title ->
+        if (studio.getBoolean("private",false)) return fail("YouTube search needs online access")
+        val auto = !batch && !studio.getBoolean("protective",false)
+        var result = StepResult("Looking for a matching YouTube video…",Outcome.OPENED)
+        val app = applicationContext
+        com.akash.dot.skydive.VideoActions.launch(this,title,auto) { ok, detail ->
+            result = StepResult(detail,if (ok) Outcome.OPENED else Outcome.FAILED)
+            Toast.makeText(app,detail,Toast.LENGTH_SHORT).show()
+        }
+        return result
+    }
     if (text.startsWith("open ")) {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val info = withContext(Dispatchers.IO) {
@@ -160,7 +171,7 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
             requestPermissions(permissions,31)
             return fail("Allow Contacts and retry")
         }
-        val match = withContext(Dispatchers.IO) { lookupNumber(target) }
+        val match = withContext(Dispatchers.IO) { lookupNumber(target, forCall = true) }
             ?: return fail("No unique match for '$target'. Use a full contact name.")
         val number = GeminiToolMapper.phone(match.phone) ?: return fail("No valid phone number for " + match.name)
         if (!canAct()) return fail("Unlock your phone first")

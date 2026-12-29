@@ -22,6 +22,7 @@ internal object GeminiToolMapper {
         data class CameraAction(val action: String) : Action()
         data class OpenLatestMedia(val kind: String) : Action()
         data class GalleryAction(val action: String, val kind: String) : Action()
+        data class Video(val title: String, val index: Int, val search: Boolean) : Action()
         data class MediaControl(val action: String) : Action()
         object OpenNotifications : Action()
         object GoHome : Action()
@@ -217,6 +218,14 @@ internal object GeminiToolMapper {
                     else -> Action.GalleryAction(act, kind)
                 }
             }
+            "select_video" -> {
+                val title = args.optString("title").trim()
+                val index = args.optInt("index",1)
+                val search = args.optBoolean("youtube_search",false)
+                return if (index !in 1..12 || title.length > 180 || (search && title.isBlank()))
+                    Action.Invalid("Provide a video title for search or a visible position from 1 to 12")
+                else Action.Video(title,index,search)
+            }
             "media_control" -> {
                 val act = args.optString("action", "").trim().lowercase()
                 val valid = setOf("play_pause", "pause", "play", "next", "previous", "volume_up", "volume_down", "mute")
@@ -391,7 +400,13 @@ internal object GeminiToolMapper {
                     .put("enum", JSONArray().put("photo").put("video").put("screenshot").put("any"))
                     .put("description", "Target media type when opening/sharing/deleting latest item (default photo)")))
             .put("required", JSONArray().put("action"))))
-        .put(fn("media_control", "Control playing video or music (YouTube, Reels, Spotify, etc.). ALWAYS use this to play/pause/skip/volume instead of tapping the video.", JSONObject()
+        .put(fn("select_video", "Open a visible video by title or ordinal position, or search YouTube for a named video and select a matching result.", JSONObject()
+            .put("type","OBJECT")
+            .put("properties",JSONObject()
+                .put("title",JSONObject().put("type","STRING").put("description","Video title or YouTube query. Empty for ordinal selection."))
+                .put("index",JSONObject().put("type","INTEGER").put("description","1-based visible video position, default 1"))
+                .put("youtube_search",JSONObject().put("type","BOOLEAN").put("description","True only to search YouTube by title. False to select on screen.")))))
+        .put(fn("media_control", "Resume, pause or skip in an existing media session. Use select_video for a new video.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("action", JSONObject().put("type", "STRING")

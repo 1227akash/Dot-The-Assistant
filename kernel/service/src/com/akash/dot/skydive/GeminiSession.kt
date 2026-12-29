@@ -83,7 +83,8 @@ Important rules:
 - Inside mobile Settings, ALWAYS call get_screen_elements() first or tap_text(exact_label) — never guess coordinates or scroll blindly.
 - To take a photo, flip camera, switch to video mode, or start/stop video recording, ALWAYS use camera_action(action).
 - To open, share, delete, favorite, edit, or view info of photos/videos in Gallery, ALWAYS use gallery_action(action, kind) or open_latest_photo(kind). Before deleting a photo/video, confirm quickly with the user unless they explicitly asked to delete it.
-- To play, pause, skip, or change volume of ANY video or music, ALWAYS use media_control(action) or set_volume(...) instead of tapping the video.
+- For "YouTube par X chalao" use select_video(title=X, youtube_search=true). For "first video", "दूसरा वीडियो चलाओ", or a visible video title use select_video(index=1 or 2, youtube_search=false) or select_video(title=visible title). If cards are inaccessible, inspect the shared screen and tap the requested thumbnail only when clearly visible. Never tap ads. Do not claim playback without checking.
+- Use media_control only to resume/pause/skip a player, not to open a video. Use set_volume for volume.
 - To open a specific chat or tap ANY labeled button/item, ALWAYS use tap_text(text) first (or get_screen_elements()).
 - Call press_key("back") ONLY ONCE per request and wait for the fresh screenshot.
 - For scroll: "down" = next reel / lower content; "up"/"pull_down" = previous reel / pull to refresh; "notifications" = shade.
@@ -372,7 +373,13 @@ Important rules:
             return
         }
         val sourceWindow = owner.generation
-        val action = GeminiToolMapper.map(name, args, sourceWindow, lastFrameW, lastFrameH)
+        val mapped = GeminiToolMapper.map(name, args, sourceWindow, lastFrameW, lastFrameH)
+        // A media key cannot select a thumbnail, even if the model chose "play".
+        val action = if (mapped is GeminiToolMapper.Action.MediaControl && mapped.action == "play") {
+            VideoActions.query(voiceTurn)?.let { GeminiToolMapper.Action.Video(it,1,true) }
+                ?: VideoActions.position(voiceTurn)?.let { GeminiToolMapper.Action.Video("",it,false) }
+                ?: mapped
+        } else mapped
         if (tutor && action !is GeminiToolMapper.Action.TapText && !GuidePolicy.readOnly(action)) {
             sendToolResponse(id,name,false,"Tutor is read only. Explain what the user should do.")
             return
@@ -501,7 +508,7 @@ Important rules:
                 }
                 handledCommunication = true
                 val spoken = VoiceCommand.callTarget(voiceTurn)
-                val target = if (spoken != null && GeminiConfig(owner,"local_aliases").hasKey) spoken else action.query
+                val target = spoken ?: action.query
                 lookup.execute { if (!closed) handleCallContact(id, name, target) }
             }
             is GeminiToolMapper.Action.SetSpeakerphone -> handleSetSpeakerphone(id, name, action.enabled)
@@ -512,6 +519,23 @@ Important rules:
             }
             is GeminiToolMapper.Action.GalleryAction -> lookup.execute {
                 if (!closed) handleGalleryAction(id, name, action.action, action.kind)
+            }
+            is GeminiToolMapper.Action.Video -> main.post {
+                if (closed) return@post
+                abandonDuckFocus()
+                fun result(ok: Boolean, detail: String) {
+                    if (closed) return
+                    if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
+                    sendToolResponse(id,name,ok,detail)
+                }
+                if (action.search) {
+                    VideoActions.launch(ax,action.title,true,{ !closed },::result)
+                } else {
+                    owner.observe()
+                    val clicked = sourceWindow >= 0 && owner.generation == sourceWindow &&
+                        runCatching { VideoActions.select(ax,action.title,action.index,false) }.getOrDefault(false)
+                    result(clicked,if (clicked) "Video selected. Verify playback." else "No matching video card. Inspect the current screen before tapping.")
+                }
             }
             is GeminiToolMapper.Action.MediaControl -> handleMediaControl(id, name, action.action)
             GeminiToolMapper.Action.OpenNotifications -> {
@@ -867,7 +891,7 @@ Important rules:
             sendToolResponse(id, name, false, "Contacts permission not granted. Tell the user to open DOT Settings and tap Contacts & calling.")
             return
         }
-        val match = runCatching { owner.lookupNumber(query) }.getOrNull()
+        val match = runCatching { owner.lookupNumber(query, forCall = true) }.getOrNull()
         val cleaned = match?.let { GeminiToolMapper.phone(it.phone) }
         if (match == null || cleaned == null) {
             sendToolResponse(id,name,false,"No unique number. Ask for the full contact name.")
