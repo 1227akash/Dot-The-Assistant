@@ -15,6 +15,8 @@ import android.speech.*
 import android.widget.Toast
 import com.akash.dot.skydive.CaptureCommand
 import com.akash.dot.skydive.Destination
+import com.akash.dot.skydive.ChatRequest
+import com.akash.dot.skydive.ChatOpener
 import com.akash.dot.skydive.WindowShot
 import com.akash.dot.skydive.SkydiveWindows
 import com.akash.dot.skydive.CaptureOp
@@ -117,6 +119,19 @@ internal data class StepResult(val message: String, val outcome: Outcome = Outco
 internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false): StepResult {
     fun fail(message: String) = StepResult(message,Outcome.FAILED)
     val text = raw.trim().lowercase()
+    ChatRequest.parse(raw)?.let { request ->
+        if (batch || !canAct() || studio.getBoolean("private",false) || studio.getBoolean("protective",false))
+            return fail("Use one command outside Private or Protective mode")
+        val ax = SkydiveWindows.instance ?: return fail("Enable DOT Controls to verify chats")
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            ChatOpener.open(ax,request,{ continuation.isActive }) { ok, detail ->
+                if (continuation.isActive) {
+                    Toast.makeText(ax,detail,Toast.LENGTH_SHORT).show()
+                    continuation.resumeWith(Result.success(StepResult(detail,if (ok) Outcome.OPENED else Outcome.FAILED)))
+                }
+            }
+        }
+    }
     val capture = CaptureCommand.parse(raw)
     if (capture == null) VoiceCommand.message(raw)?.let { message ->
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
@@ -202,7 +217,16 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
             }?.activityInfo
         } ?: return fail("Use the exact, unique app name")
         startActivity(launcher.setClassName(info.packageName,info.name))
-        return StepResult("Opened · " + raw.trim().drop(5), Outcome.OPENED)
+        val ax = SkydiveWindows.instance
+        if (ax != null) {
+            repeat(15) {
+                kotlinx.coroutines.delay(160)
+                if (ax.target()?.app == info.packageName)
+                    return StepResult("Verified on screen · " + raw.trim().drop(5),Outcome.OPENED)
+            }
+            return fail("App launch could not be verified")
+        }
+        return StepResult("Launch requested. Enable DOT Controls to verify.",Outcome.OPENED)
     }
     LocalCommands.speakerCommand(raw)?.let { on ->
         val ok = DeviceControls.setSpeakerphone(this, on)
@@ -248,7 +272,7 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
         }
         else -> return fail("Unknown command · check the examples")
     }
-    return StepResult("Opened · complete any system prompt",Outcome.OPENED)
+    return StepResult("Requested · check any system prompt",Outcome.OPENED)
 }
 private val noteLock = Any()
 
@@ -268,6 +292,7 @@ class WakeService : Service(), RecognitionListener {
         stopped = true
         stopSelf()
     }
+    private var awaitingWakeCommand = false
     private var single = false
     private var routed = false
     private var idleRetries = 0
@@ -301,7 +326,7 @@ class WakeService : Service(), RecognitionListener {
     private fun listen() {
         if (stopped) return
         if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return finishListening()
-        if (SkydiveForeground.active != null) return finishListening()
+        if (SkydiveForeground.active != null || studio.getBoolean("private",false)) return finishListening()
         runCatching {
             speech?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -333,7 +358,8 @@ class WakeService : Service(), RecognitionListener {
         val wake = LocalCommands.wake(text.trim(),studio.getString("phrase","Hey Dot")!!)
         val command = wake ?: if (single) text.trim() else return retry()
         if (command.isBlank()) {
-            if (!single && VoiceCommand.reliable(confidence) && StudioActivity.visible != null) {
+            if (!single && VoiceCommand.reliable(confidence)) {
+                awaitingWakeCommand = true
                 single = true
                 handler.postDelayed({ finishListening() },12000)
                 handler.postDelayed({ listen() },150)
@@ -341,19 +367,34 @@ class WakeService : Service(), RecognitionListener {
             }
             return finishListening()
         }
-        stopped = true
         StudioActivity.visible?.let {
             it.heard(command,VoiceCommand.reliable(confidence))
             return finishListening()
         }
         val photo = CaptureCommand.parse(command)
         val ax = SkydiveWindows.instance
-        if (ax != null && wake != null && photo != null && photo.op in setOf(CaptureOp.PHOTO,CaptureOp.SHARE_PHOTO) && VoiceCommand.reliable(confidence) &&
+        val chat = ChatRequest.parse(command)
+        val awakened = wake != null || awaitingWakeCommand
+        fun resumeWake() {
+            if (single || stopped) return finishListening()
+            idleRetries = 0
+            handler.postDelayed({ listen() },400)
+        }
+        if (ax != null && awakened && chat != null && VoiceCommand.reliable(confidence) &&
             studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false)) {
-            WindowShot.take(ax,photo,{ SkydiveWindows.instance === ax }) { _, detail ->
-                Toast.makeText(ax,detail,Toast.LENGTH_LONG).show()
+            ChatOpener.open(ax,chat,{ !stopped && SkydiveWindows.instance === ax }) { _, detail ->
+                Toast.makeText(ax,detail,Toast.LENGTH_SHORT).show()
+                resumeWake()
             }
-            return finishListening()
+            return
+        }
+        if (ax != null && awakened && photo != null && photo.op in setOf(CaptureOp.PHOTO,CaptureOp.SHARE_PHOTO) && VoiceCommand.reliable(confidence) &&
+            studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false)) {
+            WindowShot.take(ax,photo,{ !stopped && SkydiveWindows.instance === ax }) { _, detail ->
+                Toast.makeText(ax,detail,Toast.LENGTH_LONG).show()
+                resumeWake()
+            }
+            return
         }
         val open = Intent(this,StudioActivity::class.java).putExtra("heard",command).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pending = PendingIntent.getActivity(this,2,open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

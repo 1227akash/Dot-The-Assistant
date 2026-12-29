@@ -45,10 +45,13 @@ internal object WindowShot {
                 fallback()
             } else finish(false,"Screenshot unavailable ($code). Check DOT Controls and the active app.")
         }
+        // A provider or preview that never replies must not lock out all future commands.
+        main.postDelayed({ if (!completed) finish(false,"Screenshot or share timed out. Check Pictures/Screenshots/Dot.") },16000)
         if (command.op == CaptureOp.SHARE_PHOTO) {
             disk.execute {
                 val item = runCatching { ScreenFiles(ax).share(command,currentApp=target.app) }.getOrNull()
                 main.post {
+                    if (completed) return@post
                     if (item == null || !stable()) finish(false,"Check the active app and last screenshot")
                     else MediaPreview.open(ax,item,::allowed,::finish)
                 }
@@ -57,6 +60,7 @@ internal object WindowShot {
         }
         var retried = false
         var received = false
+        var displayRetry = false
         fun request() {
             if (completed) return
             if (!stable()) return finish(false,"Screen changed. Try again.")
@@ -64,6 +68,11 @@ internal object WindowShot {
                 override fun onFailure(errorCode: Int) {
                     if (!retried && errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
                         retried = true
+                        main.postDelayed({ request() },550)
+                    } else if (Build.VERSION.SDK_INT >= 34 && !displayRetry && fallback == null &&
+                        errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR &&
+                        ax.windows.count { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION } == 1) {
+                        displayRetry = true
                         main.postDelayed({ request() },550)
                     } else failed(errorCode)
                 }
@@ -87,6 +96,12 @@ internal object WindowShot {
                         val share = if (uri != null && command.outbound && allowed())
                             runCatching { files.share(command,uri,target.app) }.getOrNull() else null
                         main.post {
+                            if (completed) return@post
+                            if (uri == null && fallback != null && stable()) {
+                                received = false
+                                failed(-3)
+                                return@post
+                            }
                             when {
                                 uri == null -> finish(false,"Could not save screenshot. Check free space.")
                                 !command.outbound -> finish(true,"Saved PNG in Pictures/Screenshots/Dot")
@@ -99,7 +114,7 @@ internal object WindowShot {
                 }
             }
             try {
-                if (Build.VERSION.SDK_INT >= 34)
+                if (Build.VERSION.SDK_INT >= 34 && !displayRetry)
                     ax.takeScreenshotOfWindow(target.id,ax.mainExecutor,callback)
                 else ax.takeScreenshot(Display.DEFAULT_DISPLAY,ax.mainExecutor,callback)
             } catch (_: Exception) { failed(-1) }

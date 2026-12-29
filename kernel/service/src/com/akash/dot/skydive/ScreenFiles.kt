@@ -43,6 +43,12 @@ internal class ScreenFiles(private val app: Context) {
         val uri = pending(false)
         try {
             checkNotNull(resolver.openOutputStream(uri)).use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            // Verify the actual PNG before recording the URI or announcing success.
+            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            checkNotNull(resolver.openInputStream(uri)).use {
+                android.graphics.BitmapFactory.decodeStream(it,null,options)
+            }
+            check(options.outWidth == bitmap.width && options.outHeight == bitmap.height && options.outMimeType == "image/png")
             publish(uri,false)
             return uri
         } catch (e: Exception) { discard(uri); throw e }

@@ -86,3 +86,10 @@ Use a test screen with no private content. Grant screen sharing in Live. Deny ac
 - Test “स्क्रीनशॉट लेकर यहाँ भेजो” with a receiving app and one that cannot handle images. Verify the current package or chooser, never an unrelated WhatsApp contact. Repeat with Instagram, then cancel before sending.
 - Check locked and secure windows, a changed target during capture, rapid repeats and a contact with two numbers. No old screenshot should replace a failed capture.
 - Open Brave with Downloads adjacent to the tab switcher. Try “ब्रेव ब्राउज़र खोल के टैब खोलो”, “open tabs” and “new tab”. Verify the selected button, then test duplicate visible labels and a changed window. Neither ambiguity nor a stale node should result in a coordinate tap.
+
+## Command execution checks
+
+- In Live and Quick Commands say “व्हाट्सएप में अमन का मैसेज खोलो”. Use a test contact with a known unique number. Observe the title and composer. Try a changed title, denied Contacts permission, an app lock and a duplicate name. A launch alone must not report a verified chat.
+- In a test WhatsApp list with five visible conversations, request positions one through five, returning to Chats each time. Verify top-to-bottom order. Repeat with a missing row and a manual touch while the action is pending. Do not type or send any messages.
+- Ask Live to open an unavailable app. Check that no spoken success plays. Follow with a normal question and check that conversational audio resumes.
+- With wake listening active, say “Hey Dot, इसका स्क्रीनशॉट ले लो” twice, waiting for each result. Verify two different PNG files. Repeat with screen sharing, a protected window, a delayed provider and insufficient space. A failed save must not report success or share an old file.

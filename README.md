@@ -32,6 +32,12 @@ The download links above still point to the published release. For the new sourc
 
 Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Simplified into 7 easy-to-understand panels: **Privacy & Security**, **AI & Vision**, **Quick Commands**, **Routines**, **Notes & Memory**, **Usage & Limits**, and **Laptop Remote**. Start with local commands like `call Aman`, `speaker on`, `volume 50%`, `timer 10`, or `note Buy milk`. See the [changelog](CHANGELOG.md) for details.
 
+### Opening WhatsApp chats
+
+With DOT Controls enabled, try “व्हाट्सएप में अमन का मैसेज खोलो” or “open WhatsApp chat with Aman”. Grant Contacts to resolve a saved number or use an exact visible chat name. For “दूसरी चैट खोलो”, start on the WhatsApp Chats list. Positions count visible conversation rows, not individual messages within a thread. A verified result requires a matching conversation header and chat controls. Unsupported WhatsApp layouts can time out.
+
+For recognized chat, screenshot and app-opening commands, Live uses on-screen status instead of an unverified spoken answer. A requested tap is not a verified result.
+
 ### Screen capture and playback
 
 Enable DOT Controls in Accessibility. For a single screenshot without Live, start the wake word in Quick Commands, switch to the desired app and say “Hey Dot, स्क्रीनशॉट ले लो” while listening is active. This requires immediate execution and a clear final recognition result. If you run the command from Studio, Dot moves its task to the background and captures the app behind it. Android 14+ uses the active window. Android 13 captures the visible display including overlays. For recording, start Live and approve screen sharing. Capture requires an active, unlocked, permitted screen. Screen Tutor, Private mode and Protective Assistant restrict capture.

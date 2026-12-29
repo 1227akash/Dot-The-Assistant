@@ -5,7 +5,7 @@ internal enum class Destination { WHATSAPP, INSTAGRAM, CHATGPT, CURRENT, PICK }
 internal data class CaptureCommand(val op: CaptureOp, val recipient: String? = null, val destination: Destination? = null) {
     val outbound get() = recipient != null || destination != null || op in setOf(CaptureOp.SHARE_PHOTO,CaptureOp.SHARE_VIDEO)
     companion object {
-        private const val SHOT = """(?:screen\s?shot|स्क्रीन\s?(?:शॉट|शोट|सॉट|शाट))"""
+        private const val SHOT = """(?:(?:screen|स्क्रीन)[ -]?(?:shot|शॉट|शोट|सॉट|शाट))"""
         private const val REC = """(?:(?:screen|स्क्रीन|video|वीडियो)\s*)?(?:recording|रिकॉर्डिंग|रिकार्डिंग|रिकॉर्डिंग्स)"""
         private const val START = """(?:start|on|शुरू|चालू|स्टार्ट|ऑन|shuru|chalu)"""
         private const val STOP = """(?:stop|off|बंद|ऑफ|स्टॉप|band|rok|रोको)"""
@@ -13,7 +13,7 @@ internal data class CaptureCommand(val op: CaptureOp, val recipient: String? = n
         private const val NAME = """([\p{L}\p{M}][\p{L}\p{M}\d .'’-]{0,70}?)"""
         private const val ITEM = """($SHOT|$REC|video|वीडियो)"""
         private const val SEND = """(?:send|share|भेजो|भेज\s*(?:दे|दो|दें)|bhej\s*(?:de|do)|bhejo|शेयर करो|सेंड कर दो|सेंड करो)"""
-        private val photo = Regex("""(?i)(?:(?:take|capture)(?: a)?\s+)?$SHOT(?:\s+(?:lo|le lo|le le|le|ले|लो|ले लो|ले लीजिए|ले दो|ले दे|ले ले|ले लेना|खींचो|लें))?""")
+        private val photo = Regex("""(?i)(?:(?:take|capture)(?: a| the)?\s+)?$SHOT(?:\s+(?:lo|le lo|le le|le lena|le do|le|ले|लो|ले लो|ले लीजिए|ले दो|ले दे|ले ले|ले लेना|खींचो|खींच ले|खींच दो|कैप्चर करो|कैप्चर कर दो|सेव करो|सेव कर दो|लें))?""")
         private val start = Regex("""(?i)(?:$START\s+$REC|$REC\s+$START$DO|record (?:my |the )?screen|स्क्रीन रिकॉर्ड करो)""")
         private val stop = Regex("""(?i)(?:$STOP\s+$REC|$REC\s+$STOP$DO)""")
         private val pause = Regex("""(?i)(?:(?:pause|पॉज़|पॉज|पॉज़)(?: (?:the )?(?:video|वीडियो|playback))?|(?:video|वीडियो)(?:\s+(?:को|ko))?\s+(?:pause|पॉज़|पॉज|पॉज़|rok do|rok|रोक दो|रोक|रोको)$DO)""")
@@ -53,8 +53,10 @@ internal data class CaptureCommand(val op: CaptureOp, val recipient: String? = n
             if (stop.matches(s)) return CaptureCommand(CaptureOp.STOP)
             if (start.matches(s)) return CaptureCommand(CaptureOp.START)
             if (pause.matches(s)) return CaptureCommand(CaptureOp.PAUSE)
-            if (photo.matches(s)) return CaptureCommand(CaptureOp.PHOTO)
-            (freshHindi.matchEntire(s) ?: freshFirst.matchEntire(s) ?: takeSend.matchEntire(s))?.let { return send(CaptureOp.PHOTO,it.groupValues[1]) }
+            val shotWords = s.replaceFirst(Regex("""(?i)^(?:इस स्क्रीन का|इसका|इस पेज का|स्क्रीन का|एक|iska|is screen ka|ek|please) """),"")
+                .replaceFirst(Regex("""^(?:एक|ek) """),"")
+            if (photo.matches(shotWords)) return CaptureCommand(CaptureOp.PHOTO)
+            (freshHindi.matchEntire(shotWords) ?: freshFirst.matchEntire(s) ?: takeSend.matchEntire(s))?.let { return send(CaptureOp.PHOTO,it.groupValues[1]) }
             val direct = share.matchEntire(s) ?: inverted.matchEntire(s)
             val match = direct ?: hindi.matchEntire(s) ?: return null
             val name = match.groupValues[if (direct == null) 1 else 2].trim().ifBlank { null }
