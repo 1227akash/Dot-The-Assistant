@@ -161,14 +161,14 @@ final class UnwrapShaders {
             return max(.105, wall);
         }
 
-        // A satin patch on the front film softens the reflections under the circled F.
+        // A satin patch on the front film softens the reflections under the Dot emblem.
         vec3 satinMark(vec3 metal, vec3 n, float grain) {
             vec2 st = (uv - stamp.xy) * vec2(1.,-1.) / stamp.z + .5;
             if (dot(n,rotation[2]) <= 0. || any(greaterThan(abs(st-.5),vec2(.5)))) return metal;
             float mark = texture(printMap,st).a;
             float diffuse = dot(n,normalize(vec3(-.55,.8,.55)));
-            vec3 satin = vec3(.88,.89,.93) + .12*diffuse + .15*grain;
-            return mix(metal, satin, .57*mark);
+            vec3 satin = vec3(.88,.96,1.) + .08*diffuse + .04*grain;
+            return mix(metal, satin, .94*mark);
         }
 
         vec3 foil(vec3 n, vec3 v) {
@@ -183,22 +183,21 @@ final class UnwrapShaders {
             float border = band(seam - .87, .018,.048) + .68*band(seam - .105, .019,.051);
             vec3 r = reflect(-v,n);
             vec3 rolled = normalize(r + seal*.036*ribs*vec3(.81,.5,0.));
-            float silver = .32 + .493*studio(rolled);
-
-            // Path length through a varying transparent film over metal. Different optical wavelengths
-            // peak at different viewing angles. A second, broader diffraction order follows the film grain.
-            float thickness = 1. + .047*sin(5.*uv.x + 3.*uv.y) + .032*sin(7.*uv.y - uv.x*2.);
-            float path = thickness * sqrt(2.18 - (1. - facing*facing));
-            vec3 interference = cos(19.*path * vec3(.83,1.,1.17) + vec3(1.,1.9,3.3));
-            vec3 spectrum = cos(vec3(0.,2.094,4.189) + 6.*r.x + 4.7*r.y + 3.*uv.x - 1.5*uv.y);
-            vec3 hue = .36*interference + 1.02*spectrum;
-            vec3 metal = vec3(.998,.997,1.04)*silver;
-            metal += (.078 + .068*band(path-1.43,.022,.036) - .023*seal)*hue*(1. - smoothstep(.80,1.1,silver));
-            metal += .15*band(rolled.y + .3*rolled.x - .53, .007, .041);
-            metal += .13*pow(1. - facing, 3.)*vec3(.86,.95,1.);
-            metal = mix(metal, vec3(.75,.76,.82), .28*seal);
-            metal += seal*.041*ribs + .136*border;
-            metal -= .115*band(seam - 1., .027,.063);
+            // Blue anodised foil. Match the radial wash behind the launcher cursor.
+            float d = length((uv - vec2(-.36,.74))*vec2(.59,.56));
+            vec3 dye = mix(vec3(.545,.937,1.),vec3(.216,.67,1.),smoothstep(0.,.39,d));
+            dye = mix(dye,vec3(.125,.427,.953),smoothstep(.27,.78,d));
+            dye = mix(dye,vec3(.063,.145,.47),smoothstep(.65,1.39,d));
+            float light = studio(rolled);
+            float grazing = pow(clamp(1.-facing,0.,1.),3.);
+            vec3 metal = dye * (.36 + .72*light);
+            float strip = band(rolled.y + .30*rolled.x - .53,.005,.065);
+            metal += vec3(.68,.89,1.)*(.33*strip + .53*smoothstep(.91,1.58,light) + .32*grazing);
+            // The pressed rim is less reflective and catches light across the ribbing.
+            vec3 weld = mix(dye,vec3(.74,.86,.98),.58)*(.57+.48*light);
+            metal = mix(metal,weld,.84*seal);
+            metal += seal*.052*ribs + .16*border;
+            metal -= .105*band(seam - 1.,.025,.056);
             // Fine surface tooth below the specular coating.
             vec3 grain = fract(uv.xyx * vec3(147.26,228.62,314.17));
             grain += dot(grain,grain.yzx + 33.33);

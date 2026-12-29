@@ -75,7 +75,7 @@ final class UnwrapRenderer implements GLSurfaceView.Renderer {
                 glUniform3f(glGetUniformLocation(model, "stamp"),
                     UnwrapMesh.MARK_X, UnwrapMesh.MARK_Y, UnwrapMesh.MARK_SIZE);
                 Bitmap mask = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
-                Drawable mark = resources.getDrawable(R.drawable.fun_mark, null);
+                Drawable mark = resources.getDrawable(R.drawable.notification_cursor, null);
                 mark.setBounds(0, 0, mask.getWidth(), mask.getHeight());
                 mark.draw(new Canvas(mask));
                 uploadPrint(mask);

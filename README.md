@@ -42,11 +42,14 @@ Start a Live voice session with DOT Controls enabled and approve Android screen 
 | “स्क्रीन रिकॉर्डिंग चालू करो” or “start screen recording” | Record a silent MP4 from the shared display. The microphone remains available for commands. |
 | “रिकॉर्डिंग बंद करो” or “stop recording” | Save the clip in Movies/Dot without ending Live. You can also use Stop recording in the session notification. |
 | “वीडियो रोक दो” or “pause video” | Request pause from a supported player. Quick Commands also supports the pause media key. |
-| “अमन को स्क्रीनशॉट भेजो” or “send last recording to Aman” | Open a WhatsApp preview for the last matching Dot capture. Check the chat and file, then tap Send. If the recipient is not preselected, select them manually. |
+| “स्क्रीनशॉट ले के व्हाट्सएप में अमन को भेज दे” | Take a new screenshot, save it and open that PNG in WhatsApp for Aman. |
+| “अमन को स्क्रीनशॉट भेजो” or “send last recording to Aman” | Share the last saved Dot screenshot or recording with the named WhatsApp contact. |
 | “Share screenshot” or “share video” | Open the Android share sheet for the last corresponding Dot file. |
 | “Call Aman” | Use the existing contact lookup and calling permissions. |
 
-The recording uses the current Live sharing resolution. Video frames go to the recorder instead of the Live model until you stop. Finish recording before taking a screenshot or sharing a capture. Rotation that resizes the shared display and ending the session stop the recording and attempt to save it. Very short clips may not produce a usable file. Protected screens can be blank or terminate sharing. Voice capture requires a recognized current transcript. Generic gallery sharing remains separate.
+For a named share, grant Contacts and use a unique contact or set a Voice names alias. With DOT Controls enabled, Dot attempts one Send tap only when the new WhatsApp media preview shows a matching recipient and an identifiable Send button. A touch, timeout or different layout can leave the preview open. Check the chat and attachment before sending manually. A tap does not confirm delivery.
+
+The recording uses the shared screen with encoder-compatible dimensions. Video frames go to the recorder instead of the Live model until you stop. Finish recording before taking a screenshot or sharing a capture. Rotation that resizes the shared display and ending the session stop the recording and attempt to save it. Very short clips may not produce a usable file. Protected screens can be blank or terminate sharing. Voice capture requires a recognized current transcript. Generic gallery sharing remains separate.
 
 ### YouTube and visible videos
 

@@ -16,7 +16,7 @@ import java.util.Locale
 /** Owned by DOT-Screen. Publish only finished files, including when the session ends. */
 internal class ScreenFiles(private val app: Context) {
     private val resolver = app.contentResolver
-    private data class Clip(val uri: Uri, val recorder: MediaRecorder, val surface: Surface)
+    private data class Clip(val uri: Uri, val recorder: MediaRecorder, val surface: Surface, val descriptor: android.os.ParcelFileDescriptor)
     private var clip: Clip? = null
     val recording get() = clip != null
 
@@ -50,55 +50,77 @@ internal class ScreenFiles(private val app: Context) {
 
     fun start(display: VirtualDisplay, width: Int, height: Int, onError: () -> Unit) {
         check(!recording)
-        val recorder = MediaRecorder(app)
-        var surface: Surface? = null
-        var uri: Uri? = null
+        val output = pending(true)
         try {
-            val output = pending(true)
-            uri = output
-            recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-            recorder.setVideoSize(width,height)
-            recorder.setVideoFrameRate(30)
-            recorder.setVideoEncodingBitRate(4_000_000)
-            recorder.setOnErrorListener { source,_,_ -> if (clip?.recorder === source) onError() }
-            checkNotNull(resolver.openFileDescriptor(output,"rw")).use {
-                recorder.setOutputFile(it.fileDescriptor)
-                recorder.prepare()
-            }
-            val input = recorder.surface
-            surface = input
-            recorder.start()
-            display.surface = input
-            clip = Clip(output,recorder,input)
-        } catch (e: Exception) {
-            runCatching { recorder.release() }
-            surface?.release()
-            uri?.let(::discard)
-            throw e
-        }
+            val descriptor = checkNotNull(resolver.openFileDescriptor(output,"rw"))
+            try {
+                for ((w,h) in CaptureBuffers.sizes(width,height)) {
+                    val recorder = MediaRecorder(app)
+                    var surface: Surface? = null
+                    try {
+                        recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                        recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                        recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                        recorder.setVideoSize(w,h)
+                        recorder.setVideoFrameRate(24)
+                        recorder.setVideoEncodingBitRate(3_000_000)
+                        recorder.setOnErrorListener { source,_,_ -> if (clip?.recorder === source) onError() }
+                        recorder.setOutputFile(descriptor.fileDescriptor)
+                        recorder.prepare()
+                        val input = recorder.surface
+                        surface = input
+                        recorder.start()
+                        display.setSurface(input)
+                        clip = Clip(output,recorder,input,descriptor)
+                        return
+                    } catch (_: Exception) {
+                        runCatching { recorder.release() }
+                        surface?.release()
+                    }
+                }
+                error("No available screen encoder")
+            } catch (e: Exception) { descriptor.close(); throw e }
+        } catch (e: Exception) { discard(output); throw e }
     }
 
     fun stop(): Boolean {
         val current = clip ?: return false
         clip = null
-        return try {
+        val complete = try {
             current.recorder.stop()
-            publish(current.uri,true)
-            true
+            current.descriptor.statSize != 0L
         } catch (_: Exception) {
-            discard(current.uri)
             false
         } finally {
             runCatching { current.recorder.release() }
-            current.surface.release()
+            runCatching { current.surface.release() }
+            runCatching { current.descriptor.close() }
         }
+        if (!complete) {
+            discard(current.uri)
+            return false
+        }
+        // A provider failure must not delete an already finalized MP4.
+        app.studio.edit().putString("unpublishedClip",current.uri.toString()).apply()
+        return publishClip(current.uri)
     }
 
+    private fun publishClip(uri: Uri) = runCatching {
+        publish(uri,true)
+        app.studio.edit().remove("unpublishedClip").apply()
+        true
+    }.getOrDefault(false)
+
+    fun retryClip(): Boolean {
+        val raw = app.studio.getString("unpublishedClip",null) ?: return true
+        return publishClip(Uri.parse(raw))
+    }
+
+
     /** Resolve on a worker. Never substitute an unrelated gallery item. */
-    fun share(command: CaptureCommand, fresh: Uri? = null): Intent {
+    fun share(command: CaptureCommand, fresh: Uri? = null): MediaPreview.Share {
         val video = command.op == CaptureOp.SHARE_VIDEO
+        if (video) check(retryClip())
         val uri = fresh ?: Uri.parse(checkNotNull(app.studio.getString(if (video) "lastDotClip" else "lastDotShot",null)))
         check(uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY)
         checkNotNull(resolver.openFileDescriptor(uri,"r")).close()
@@ -110,8 +132,8 @@ internal class ScreenFiles(private val app: Context) {
         }
         val target = command.recipient
         if (target != null) {
-            val entry = checkNotNull(app.lookupNumber(target))
-            check(GeminiToolMapper.directMatch(target,entry))
+            val entry = checkNotNull(app.lookupNumber(target,forMedia=true))
+            check(entry.spokenAlias != null || GeminiToolMapper.exactContact(target,entry))
             val region = app.getSystemService(TelephonyManager::class.java)?.simCountryIso.orEmpty()
                 .ifBlank { Locale.getDefault().country }.uppercase(Locale.ROOT)
             val number = checkNotNull(PhoneNumberUtils.formatNumberToE164(entry.phone,region))
@@ -119,8 +141,9 @@ internal class ScreenFiles(private val app: Context) {
                 send.setPackage(it).resolveActivity(app.packageManager) != null
             })
             send.putExtra("jid",number.drop(1) + "@s.whatsapp.net")
+            return MediaPreview.Share(send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),entry.name,number)
         }
-        return (if (target == null) Intent.createChooser(send,"Share Dot capture") else send)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return MediaPreview.Share(Intent.createChooser(send,"Share Dot capture")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),null,null)
     }
 }

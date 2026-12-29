@@ -75,5 +75,7 @@ Use a test screen with no private content. Grant screen sharing in Live. Deny ac
 - Say “take a screenshot”. Inspect the saved PNG for correct boundaries, then try a second screenshot after navigation.
 - Say “screen recording on”, wait five seconds while scrolling, then “recording band karo”. Check the ongoing notification, playable silent MP4, restoration of Live screen updates and a second recording. Repeat with a notification stop, rotation, session exit and screen lock.
 - Check duplicate starts, an immediate stop, absent storage space, a deleted capture and no previous capture. Verify no unrelated gallery item is substituted.
-- Use controlled contacts to check WhatsApp preview selection and cancel before sending. Verify that a stale, ambiguous or missing contact never triggers an automatic media send.
+- Use a consenting test recipient and a harmless page. Say “स्क्रीनशॉट ले के व्हाट्सएप में अमन को भेज दे”. Verify that the new PNG, not an earlier capture, appears in the intended chat exactly once. Repeat with a different view and a saved alias.
+- Check a mismatched preview, multiple candidates, a recipient picker, missing Contacts permission, a touch during preview, Private mode and lock. Verify no automatic Send tap. Check manual fallback on a WhatsApp version without exposed preview controls.
+- On first launch inspect the blue foil, seam and Dot mark, drag halfway and release, then complete the drag and check onboarding continues.
 - Test pause with visible controls and with controls hidden. Check that pause does not resume an already paused player. Verify the existing calling path independently.

@@ -20,7 +20,7 @@ internal fun voiceAliases(raw: String): Map<String,String> {
 }
 
 /** Run on a worker. Dropping rows could hide a duplicate name. */
-internal fun Context.lookupNumber(query: String, forCall: Boolean = false): ContactEntry? {
+internal fun Context.lookupNumber(query: String, forCall: Boolean = false, forMedia: Boolean = false): ContactEntry? {
     fun rows(filter: String?, args: Array<String>?): List<ContactEntry> {
         val contacts = ArrayList<ContactEntry>()
         contentResolver.query(Phone.CONTENT_URI,arrayOf(Phone.DISPLAY_NAME,Phone.NUMBER),
@@ -36,7 +36,7 @@ internal fun Context.lookupNumber(query: String, forCall: Boolean = false): Cont
     val vault = GeminiConfig(this,"local_aliases")
     val alias = if (vault.hasKey) voiceAliases(vault.apiKey() ?: return null)[query.trim().lowercase()] else null
     val requested = alias ?: query.trim()
-    if (forCall && alias == null && requested.isNotBlank() && !requested.contains(' ')) {
+    if ((forCall || forMedia) && alias == null && requested.isNotBlank() && !requested.contains(' ')) {
         val names = CallRanking.names(requested)
         val candidates = runCatching {
             rows(names.joinToString(" OR ") { Phone.DISPLAY_NAME + " LIKE ?" },
@@ -44,7 +44,7 @@ internal fun Context.lookupNumber(query: String, forCall: Boolean = false): Cont
         }.getOrNull() ?: rows(null,null)
         val first = candidates.filter { it.name.substringBefore(' ').lowercase() in names }
         if (first.isNotEmpty()) return CallRanking.choose(requested,first) { numbers ->
-            if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED ||
+            if (!forCall || checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED ||
                 studio.getBoolean("private",false) || studio.getBoolean("protective",false)) emptyMap()
             else runCatching {
                 val counts = mutableMapOf<String,Int>()

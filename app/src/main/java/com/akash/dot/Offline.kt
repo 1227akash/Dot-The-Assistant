@@ -140,8 +140,12 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
                     runCatching { ScreenFiles(applicationContext).share(command) }.getOrNull()
                 } ?: return fail("Check your last Dot capture, full contact name and WhatsApp")
                 if (!canAct()) return fail("Unlock to share")
-                startActivity(share)
-                return StepResult("Check recipient and tap Send",Outcome.OPENED)
+                val controls = com.akash.dot.skydive.SkydiveWindows.instance
+                if (controls == null) startActivity(share.intent)
+                else com.akash.dot.skydive.MediaPreview.open(controls,share,{ true }) { _, detail ->
+                    Toast.makeText(applicationContext,detail,Toast.LENGTH_LONG).show()
+                }
+                return StepResult("Opening capture for sharing",Outcome.OPENED)
             }
             else -> return fail("Start Dot Live and allow screen sharing, then repeat your command")
         }
