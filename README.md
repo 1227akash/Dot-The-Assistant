@@ -135,7 +135,9 @@ Set `ANDROID_HOME` (SDK 37, Build Tools 36.0.0+) and `JAVA_HOME` (JDK 17/21).
 ./gradlew testDebugUnitTest lintRelease assembleDebug
 ```
 
-To build a signed release APK, set `DOT_KEYSTORE`, `DOT_KEYSTORE_PASSWORD`, and `DOT_KEY_ALIAS` before running `./gradlew assembleRelease`.
+[Release an APK from GitHub Actions](docs/RELEASE.md) using test, draft or publish mode.
+
+To build a signed release APK locally, set `DOT_KEYSTORE`, `DOT_KEYSTORE_PASSWORD`, and `DOT_KEY_ALIAS` before running `./gradlew assembleRelease`.
 
 The [website](docs/) uses plain HTML, CSS and JavaScript. Run `python -m http.server 8080 --directory docs` from the repository root to preview it. GitHub Pages publishes the `docs` directory on `main`.
 

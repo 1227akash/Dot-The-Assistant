@@ -1,0 +1,99 @@
+name: Release DOT APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Draft for review, publish publicly, or only test the build without signing
+        required: true
+        default: draft
+        options:
+          - draft
+          - publish
+          - test
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dot-android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Require main
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Select the main branch."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK 37
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Run unit tests and build production APK
+        run: bash gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and verify APK
+        if: inputs.mode != 'test'
+        env:
+          DOT_KEYSTORE_BASE64: ${{ secrets.DOT_KEYSTORE_BASE64 }}
+          DOT_KEYSTORE_PASSWORD: ${{ secrets.DOT_KEYSTORE_PASSWORD }}
+          DOT_KEY_ALIAS: ${{ secrets.DOT_KEY_ALIAS }}
+          DOT_KEY_PASSWORD: ${{ secrets.DOT_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.DOT_SIGNER_SHA256 }}
+        run: bash .github/sign-apk.sh
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode != 'test'
+        with:
+          name: signed-dot
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    if: inputs.mode == 'draft' || inputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-dot
+      - name: Create GitHub release at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          files=(DOT-v*.apk)
+          [[ ${#files[@]} == 1 && -f "${files[0]}" ]]
+          apk=${files[0]}
+          tag=${apk#DOT-}
+          tag=${tag%.apk}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --check "$apk.sha256"
+          repo=$GITHUB_REPOSITORY
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1 || gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::$tag already exists. Publish an existing draft from Releases or increase versionName and versionCode."
+            exit 1
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]] || {
+            echo "::error::main changed while building. Run again."
+            exit 1
+          }
+          options=(--draft)
+          if [[ "$MODE" == publish ]]; then options=(); fi
+          gh release create "$tag" "$apk" "$apk.sha256" --repo "$repo" \
+            --target "$GITHUB_SHA" --title "DOT $tag" --generate-notes "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
