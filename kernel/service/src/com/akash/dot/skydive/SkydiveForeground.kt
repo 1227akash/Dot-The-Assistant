@@ -57,6 +57,10 @@ class SkydiveForeground : android.app.Service() {
     }
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "stop_clip") {
+            if (active === this) peer?.stopFromNotification() else stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == "stop") { end(); stopSelf(); return START_NOT_STICKY }
         if (active != null) return START_NOT_STICKY
         stopService(Intent(this,com.akash.dot.WakeService::class.java))
@@ -109,6 +113,25 @@ class SkydiveForeground : android.app.Service() {
                 transport.getLong("skydiveCallMs"))
         } catch (_: Exception) { end("Could not start screen sharing. Check app control and try again.") }
         return START_NOT_STICKY
+    }
+
+    internal fun captureFeedback(text: String) {
+        if (active === this) Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
+    }
+
+    internal fun recordingNotice(recording: Boolean) {
+        if (active !== this) return
+        val stop = PendingIntent.getService(this,0,Intent(this,javaClass).setAction("stop"),PendingIntent.FLAG_IMMUTABLE)
+        val note = Notification.Builder(this,"session").setSmallIcon(R.drawable.notification_cursor)
+            .setContentTitle(if (recording) "● DOT · Recording screen" else getString(R.string.session_active))
+            .setContentText(if (recording) "Silent MP4 · say stop recording to save" else "Tap to stop sharing and control")
+            .setContentIntent(stop).setOngoing(true)
+        if (recording) {
+            val save = PendingIntent.getService(this,3,Intent(this,javaClass).setAction("stop_clip"),PendingIntent.FLAG_IMMUTABLE)
+            note.addAction(Notification.Action.Builder(null,"Stop recording",save).build())
+            captureFeedback("Screen recording started · no audio")
+        }
+        getSystemService(NotificationManager::class.java)?.notify(1,note.build())
     }
 
     internal fun signal(state: DotState) { if (active === this) controls?.signal(state) }

@@ -85,6 +85,26 @@ internal object VideoActions {
         return sorted.getOrNull(index - 1)
     }
 
+    private val pauseLabels = setOf("pause","pause video","pause playback","पॉज़","पॉज","वीडियो रोकें")
+    fun pauseControl(label: String, id: String) = label.trim().lowercase() in pauseLabels &&
+        (id.substringAfterLast('/').lowercase() in setOf("pause","play_pause","play_pause_button","exo_pause","exo_play_pause","player_control_play_pause_replay_button") ||
+            label.trim().lowercase() in setOf("pause video","pause playback","वीडियो रोकें"))
+
+    fun pauseVisible(ax: SkydiveWindows): Boolean {
+        val target = ax.target() ?: return false
+        val root = ax.rootInActiveWindow ?: return false
+        if (root.windowId != target.id || root.packageName != target.app) return false
+        val buttons = listOf("pause","पॉ","वीडियो रोकें").flatMap { root.findAccessibilityNodeInfosByText(it) }.distinct()
+        val button = buttons.singleOrNull {
+            it.windowId == target.id && it.packageName == target.app && it.isVisibleToUser &&
+                it.isEnabled && it.isClickable && !it.isEditable && !it.isPassword &&
+                pauseControl((it.contentDescription ?: it.text)?.toString().orEmpty(),it.viewIdResourceName.orEmpty())
+        } ?: return false
+        return ax.target()?.id == target.id && button.refresh() &&
+            pauseControl((button.contentDescription ?: button.text)?.toString().orEmpty(),button.viewIdResourceName.orEmpty()) &&
+            button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
     fun select(ax: SkydiveWindows, title: String, index: Int, searchResults: Boolean): Boolean {
         val target = ax.target() ?: return false
         if (searchResults && target.app != YOUTUBE) return false

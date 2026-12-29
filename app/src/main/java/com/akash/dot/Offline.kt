@@ -13,6 +13,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.speech.*
 import android.widget.Toast
+import com.akash.dot.skydive.CaptureCommand
+import com.akash.dot.skydive.CaptureOp
+import com.akash.dot.skydive.ScreenFiles
 import com.akash.dot.skydive.DeviceControls
 import com.akash.dot.skydive.GeminiToolMapper
 import com.akash.dot.skydive.SkydiveForeground
@@ -119,6 +122,29 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
         val contact = withContext(Dispatchers.IO) { lookupNumber(message.recipient) }
             ?: return fail("No unique number. Say the full contact name.")
         return SendCommand.start(this,message,contact,batch)
+    }
+    CaptureCommand.parse(raw)?.let { command ->
+        when (command.op) {
+            CaptureOp.PAUSE -> {
+                val audio = getSystemService(AudioManager::class.java) ?: return fail("Player unavailable")
+                val now = SystemClock.uptimeMillis()
+                for (event in listOf(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.ACTION_UP)) {
+                    audio.dispatchMediaKeyEvent(android.view.KeyEvent(now,now,event,android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,0))
+                }
+                return StepResult("Pause requested")
+            }
+            CaptureOp.SHARE_PHOTO, CaptureOp.SHARE_VIDEO -> {
+                if (batch || studio.getBoolean("protective",false) || studio.getBoolean("private",false))
+                    return fail("Use a single command outside Private or Protective mode")
+                val share = withContext(Dispatchers.IO) {
+                    runCatching { ScreenFiles(applicationContext).share(command) }.getOrNull()
+                } ?: return fail("Check your last Dot capture, full contact name and WhatsApp")
+                if (!canAct()) return fail("Unlock to share")
+                startActivity(share)
+                return StepResult("Check recipient and tap Send",Outcome.OPENED)
+            }
+            else -> return fail("Start Dot Live and allow screen sharing, then repeat your command")
+        }
     }
     val answer = if (Recall.topic(text) != null) withContext(Dispatchers.IO) { localAnswer(raw) } else localAnswer(raw)
     answer?.let { return StepResult(it) }

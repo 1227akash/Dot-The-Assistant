@@ -15,6 +15,7 @@ internal object GeminiToolMapper {
         object ListScreenElements : Action()
         object ListApps : Action()
         data class OpenApp(val query: String) : Action()
+        object Capture : Action()
         object SendMessage : Action()
         data class CallContact(val query: String) : Action()
         data class SetSpeakerphone(val enabled: Boolean) : Action()
@@ -169,6 +170,7 @@ internal object GeminiToolMapper {
                 return if (appName.isEmpty()) Action.Invalid("App name is required")
                 else Action.OpenApp(appName)
             }
+            "screen_capture" -> return Action.Capture
             "send_message" -> return Action.SendMessage
             "call_contact" -> {
                 val contactName = args.optString("name", "").trim()
@@ -354,6 +356,8 @@ internal object GeminiToolMapper {
         .put(fn("list_apps", "List installed launchable app names if open_app could not find an app.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject())))
+        .put(fn("screen_capture", "Take a screenshot, start or stop silent screen recording, or share a Dot capture. Uses the current voice command only. No arguments.", JSONObject()
+            .put("type","OBJECT").put("properties",JSONObject())))
         .put(fn("send_message", "Send the user's dictated message to their named contact. Reads only this turn's voice transcript. WhatsApp unless SMS is explicit. Never retry or tap Send separately.", JSONObject()
             .put("type","OBJECT").put("properties",JSONObject())))
         .put(fn("call_contact", "IMMEDIATELY find a contact by name in the phone's Contacts list and place a direct phone call. Works for English, Hindi, and Hinglish (e.g. 'call Aman', 'Aman ko call karo', 'अमन को कॉल करो' -> name='Aman'). Never ask for confirmation first.", JSONObject()

@@ -67,3 +67,13 @@ Use dedicated test contacts and accounts you control. Disable carrier sending un
 - Test “अमन को कॉल कर” in Quick Commands and Live. Verify direct calls only with permission, an unlocked device and Protective Assistant off.
 - Test YouTube in Hindi and English with a named video, an ordinal position, a sponsored result and no match. Verify the selected title and actual playback separately. Touch the screen during loading to cancel selection.
 - Check an already playing video with pause and resume. Use Screen Tutor to confirm that selecting video cards remains blocked. Verify that a change of focused window cancels a pending visible-card tap.
+
+## Screen capture device checks
+
+Use a test screen with no private content. Grant screen sharing in Live. Deny access once and verify no capture starts. Repeat with a static page and a moving page.
+
+- Say “take a screenshot”. Inspect the saved PNG for correct boundaries, then try a second screenshot after navigation.
+- Say “screen recording on”, wait five seconds while scrolling, then “recording band karo”. Check the ongoing notification, playable silent MP4, restoration of Live screen updates and a second recording. Repeat with a notification stop, rotation, session exit and screen lock.
+- Check duplicate starts, an immediate stop, absent storage space, a deleted capture and no previous capture. Verify no unrelated gallery item is substituted.
+- Use controlled contacts to check WhatsApp preview selection and cancel before sending. Verify that a stale, ambiguous or missing contact never triggers an automatic media send.
+- Test pause with visible controls and with controls hidden. Check that pause does not resume an already paused player. Verify the existing calling path independently.

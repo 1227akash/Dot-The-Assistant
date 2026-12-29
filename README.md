@@ -32,6 +32,22 @@ The download links above still point to the published release. For the new sourc
 
 Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio · Offline tools** during key setup. Simplified into 7 easy-to-understand panels: **Privacy & Security**, **AI & Vision**, **Quick Commands**, **Routines**, **Notes & Memory**, **Usage & Limits**, and **Laptop Remote**. Start with local commands like `call Aman`, `speaker on`, `volume 50%`, `timer 10`, or `note Buy milk`. See the [changelog](CHANGELOG.md) for details.
 
+### Screen capture and playback
+
+Start a Live voice session with DOT Controls enabled and approve Android screen sharing. Use one clear command at a time. Capture requires an active, unlocked, permitted screen. Screen Tutor, Private mode and Protective Assistant restrict capture.
+
+| Say | Result |
+| --- | --- |
+| “स्क्रीनशॉट ले लो” or “take a screenshot” | Save the shared view as a PNG in Pictures/Screenshots/Dot. |
+| “स्क्रीन रिकॉर्डिंग चालू करो” or “start screen recording” | Record a silent MP4 from the shared display. The microphone remains available for commands. |
+| “रिकॉर्डिंग बंद करो” or “stop recording” | Save the clip in Movies/Dot without ending Live. You can also use Stop recording in the session notification. |
+| “वीडियो रोक दो” or “pause video” | Request pause from a supported player. Quick Commands also supports the pause media key. |
+| “अमन को स्क्रीनशॉट भेजो” or “send last recording to Aman” | Open a WhatsApp preview for the last matching Dot capture. Check the chat and file, then tap Send. If the recipient is not preselected, select them manually. |
+| “Share screenshot” or “share video” | Open the Android share sheet for the last corresponding Dot file. |
+| “Call Aman” | Use the existing contact lookup and calling permissions. |
+
+The recording uses the current Live sharing resolution. Video frames go to the recorder instead of the Live model until you stop. Finish recording before taking a screenshot or sharing a capture. Rotation that resizes the shared display and ending the session stop the recording and attempt to save it. Very short clips may not produce a usable file. Protected screens can be blank or terminate sharing. Voice capture requires a recognized current transcript. Generic gallery sharing remains separate.
+
 ### YouTube and visible videos
 
 In Quick Commands or Live, try **YouTube par cricket highlights chalao** or **play cricket highlights on YouTube**. Dot opens YouTube results and looks for a matching card for up to seven seconds. Enable DOT Controls to let Dot select the video. Touch the screen to take over. If Android opens a browser or YouTube exposes no matching card, choose a video yourself.
