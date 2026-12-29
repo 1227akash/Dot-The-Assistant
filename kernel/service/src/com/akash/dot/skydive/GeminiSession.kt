@@ -86,7 +86,7 @@ Important rules:
 - To open, share, delete, favorite, edit, or view info of photos/videos in Gallery, ALWAYS use gallery_action(action, kind) or open_latest_photo(kind). Before deleting a photo/video, confirm quickly with the user unless they explicitly asked to delete it.
 - For "YouTube par X chalao" use select_video(title=X, youtube_search=true). For "first video", "दूसरा वीडियो चलाओ", or a visible video title use select_video(index=1 or 2, youtube_search=false) or select_video(title=visible title). If cards are inaccessible, inspect the shared screen and tap the requested thumbnail only when clearly visible. Never tap ads. Do not claim playback without checking.
 - Use media_control only to resume/pause/skip a player, not to open a video. Use set_volume for volume.
-- To open a specific chat or tap ANY labeled button/item, ALWAYS use tap_text(text) first (or get_screen_elements()).
+- To open a specific chat or tap ANY labeled button/item, Use get_screen_elements then tap_text with the exact spoken label. If ambiguous or missing, ask. Never retry with coordinates or a nearby icon. Distinguish Tabs from New tab and Downloads.
 - Call press_key("back") ONLY ONCE per request and wait for the fresh screenshot.
 - For scroll: "down" = next reel / lower content; "up"/"pull_down" = previous reel / pull to refresh; "notifications" = shade.
 - For untitled icon taps, coordinates are normalized 0..1000 (top-left 0,0; bottom-right 1000,1000).
@@ -276,6 +276,7 @@ Important rules:
             if (content.optBoolean("interrupted")) {
                 voiceTurn = ""
                 handledCommunication = false
+                handledLabel = false
             }
             content.optJSONObject("inputTranscription")?.optString("text")?.let {
                 if (micEnabled) {
@@ -286,12 +287,18 @@ Important rules:
             // A spoken instruction can finish without a Gemini tool call, or arrive with turnComplete.
             if (content.optBoolean("turnComplete")) {
                 val command = CaptureCommand.parse(voiceTurn)
+                val label = ExactTarget.spoken(voiceTurn)
+                if (!handledLabel && !handledCommunication && label != null && ExactTarget.isTab(label) &&
+                    !sending && !tutor && micEnabled && SystemClock.elapsedRealtime() - heardAt < 10000) {
+                    exactTap(null,"tap_text",label,false,owner.generation,ExactTarget.wantsBrave(voiceTurn))
+                }
                 if (command != null && command.op != CaptureOp.PAUSE && !handledCommunication && !sending &&
                     !tutor && micEnabled && SystemClock.elapsedRealtime() - heardAt < 10000) {
                     capture(null,"screen_capture",command,owner.generation)
                 }
                 voiceTurn = ""
                 handledCommunication = false
+                handledLabel = false
             }
             if (content.optBoolean("interrupted", false)) {
                 flushAudioOutput()
@@ -376,6 +383,7 @@ Important rules:
     private var voiceTurn = ""
     private var heardAt = 0L
     private var handledCommunication = false
+    private var handledLabel = false
     @Volatile private var sending = false
 
     private fun executeToolCall(id: String, name: String, args: JSONObject) {
@@ -388,8 +396,13 @@ Important rules:
         val sourceWindow = owner.generation
         val mapped = GeminiToolMapper.map(name, args, sourceWindow, lastFrameW, lastFrameH)
         // A media key cannot select a thumbnail, even if the model chose "play".
+        val said = if (micEnabled && SystemClock.elapsedRealtime() - heardAt < 10000) ExactTarget.spoken(voiceTurn) else null
+        val tabRequest = said != null && ExactTarget.isTab(said)
         val action = if (spokenCapture?.op == CaptureOp.PAUSE) GeminiToolMapper.Action.MediaControl("pause")
         else if (spokenCapture != null) GeminiToolMapper.Action.Capture
+        else if (said != null && (tabRequest || mapped is GeminiToolMapper.Action.TapText ||
+            (mapped is GeminiToolMapper.Action.Dispatch && mapped.method == "click")))
+            GeminiToolMapper.Action.TapText(said,(mapped as? GeminiToolMapper.Action.TapText)?.longPress ?: false)
         else if (mapped is GeminiToolMapper.Action.MediaControl && mapped.action == "play") {
             VideoActions.query(voiceTurn)?.let { GeminiToolMapper.Action.Video(it,1,true) }
                 ?: VideoActions.position(voiceTurn)?.let { GeminiToolMapper.Action.Video("",it,false) }
@@ -428,30 +441,12 @@ Important rules:
                         "Blocked for safety: DOT cannot open or toggle '${action.query}'.")
                     return
                 }
-                main.post {
-                    if (closed) return@post
-                    owner.observe()
-                    if (sourceWindow < 0 || owner.generation != sourceWindow) {
-                        sendToolResponse(id,name,false,"Screen changed. Check the current screen again.")
-                        return@post
-                    }
-                    val bounds = owner.screenBounds()
-                    val match = if (bounds != null) SkydiveNodeFinder.findBestMatch(ax, action.query, bounds) else null
-                    if (match == null) {
-                        val hint = if (bounds != null) SkydiveNodeFinder.listElements(ax, bounds, limit = 25) else ""
-                        sendToolResponse(id, name, false, "Text '${action.query}' not found on screen. Visible: $hint")
-                    } else if (tutor) {
-                        val shown = owner.pointOnly(match.centerX,match.centerY,match.label)
-                        sendToolResponse(id,name,shown,if (shown) "Pointed only. Wait for user." else "Screen changed")
-                    } else if (owner.studio.getBoolean("protective",false) && GuidePolicy.sensitive(match.label)) {
-                        sendToolResponse(id,name,false,"Sensitive target. User must act.")
-                    } else {
-                        owner.tapExactScreen(match.centerX, match.centerY, action.longPress) { ok ->
-                            if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
-                            sendToolResponse(id, name, ok, if (ok) "Tapped '${match.label}'" else "Tap was blocked")
-                        }
-                    }
+                if (handledLabel && said != null) {
+                    sendToolResponse(id,name,false,"Already processed. Do not try another control.")
+                    return
                 }
+                if (said != null) handledLabel = true
+                exactTap(id,name,action.query,action.longPress,sourceWindow,tabRequest && ExactTarget.wantsBrave(voiceTurn))
             }
             GeminiToolMapper.Action.ListApps -> {
                 lookup.execute {
@@ -650,6 +645,51 @@ Important rules:
             }.getOrDefault(false)
             if (ok) scheduleQuickFrame(NAV_FRAME_DELAY_MS)
             sendToolResponse(id, name, ok, if (ok) "Opened $route" else "Could not open $route")
+        }
+    }
+
+    private fun exactTap(id: String?, name: String, query: String, long: Boolean, epoch: Long, brave: Boolean) {
+        val attempts = if (brave) 14 else 0
+        fun result(ok: Boolean, message: String) {
+            if (id != null) sendToolResponse(id,name,ok,message)
+            if (!ok && !closed) owner.captureFeedback(message)
+            if (ok) scheduleQuickFrame(ACTION_FRAME_DELAY_MS)
+        }
+        main.post {
+            if (closed || !micEnabled) return@post
+            val touch = ax.touchSequence
+            val pkg = "com.brave.browser"
+            val launch = brave && ax.target()?.app != pkg
+            if (launch) {
+                if (tutor) return@post result(false,"Open Brave first")
+                val intent = ax.packageManager.getLaunchIntentForPackage(pkg)
+                    ?: return@post result(false,"Brave unavailable")
+                if (runCatching { ax.startActivity(intent) }.isFailure) return@post result(false,"Could not open Brave")
+            }
+            fun locate(left: Int) {
+                if (closed) return
+                owner.observe()
+                if (touch != ax.touchSequence || !micEnabled || !owner.canAct() ||
+                    (!launch && (epoch < 0 || owner.generation != epoch)))
+                    return result(false,"Screen changed. No tap.")
+                val bounds = owner.screenBounds()
+                val hit = if (bounds != null && (!brave || ax.target()?.app == pkg))
+                    ExactTarget.find(ax,query,bounds,long) else null
+                if (hit == null) {
+                    if (left > 0) main.postDelayed({ locate(left-1) },180)
+                    else result(false,"No unique control for '$query'. Ask for clarification. Do not guess coordinates.")
+                    return
+                }
+                if (tutor) {
+                    val ok = owner.pointOnly(hit.bounds.centerX(),hit.bounds.centerY(),hit.label)
+                    return result(ok,if (ok) "Pointed only" else "Screen changed")
+                }
+                if (owner.studio.getBoolean("protective",false) && GuidePolicy.sensitive(hit.label))
+                    return result(false,"Protected control")
+                val ok = runCatching { ExactTarget.click(ax,hit,long) }.getOrDefault(false)
+                result(ok,if (ok) "Selected '$query'" else "Button changed. No coordinate retry.")
+            }
+            if (launch) main.postDelayed({ locate(attempts) },350) else locate(attempts)
         }
     }
 
@@ -1375,8 +1415,8 @@ Important rules:
         }
     }
 
-    private fun capture(id: String?, name: String, command: CaptureCommand, epoch: Long) {
-        val outbound = command.recipient != null || command.op in setOf(CaptureOp.SHARE_PHOTO,CaptureOp.SHARE_VIDEO)
+    private fun capture(id: String?, name: String, command: CaptureCommand, epoch: Long, useWindow: Boolean = true) {
+        val outbound = command.outbound
         if (outbound) sending = true
         fun reply(ok: Boolean, text: String) {
             if (outbound) sending = false
@@ -1385,8 +1425,11 @@ Important rules:
         }
         fun share(fresh: Uri? = null) {
             if (closed) return
-            lookup.execute {
-                val intent = runCatching { files.share(command,fresh) }.getOrNull()
+            main.post {
+                if (closed) return@post
+                val current = ax.target()?.app
+                lookup.execute {
+                val intent = runCatching { files.share(command,fresh,current) }.getOrNull()
                 main.post {
                     if (closed) return@post
                     if (intent == null || !owner.canAct() || owner.studio.getBoolean("private",false) ||
@@ -1396,7 +1439,19 @@ Important rules:
                         MediaPreview.open(ax,intent,{ !closed && micEnabled },::reply)
                     }
                 }
+                }
             }
+        }
+        if (useWindow && command.op == CaptureOp.PHOTO) {
+            main.post {
+                if (closed || !micEnabled || tutor) return@post reply(false,"Capture cancelled")
+                owner.observe()
+                if (epoch >= 0 && epoch != owner.generation) return@post reply(false,"Screen changed")
+                val current = owner.generation
+                WindowShot.take(ax,command,{ !closed && micEnabled && !tutor },
+                    { capture(id,name,command,current,false) },::reply)
+            }
+            return
         }
         val handler = captureHandler ?: return reply(false,"Start Live screen sharing first")
         handler.post {
@@ -1433,7 +1488,7 @@ Important rules:
                             val uri = if (bitmap != null && owner.generation == epoch && !closed && owner.canAct())
                                 runCatching { files.save(bitmap) }.getOrNull() else null
                             if (uri == null) reply(false,"No fresh screenshot available")
-                            else if (command.recipient != null) share(uri)
+                            else if (command.outbound) share(uri)
                             else reply(true,"Saved screenshot in Pictures/Screenshots/Dot")
                         }
                         shot = request

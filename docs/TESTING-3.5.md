@@ -79,3 +79,10 @@ Use a test screen with no private content. Grant screen sharing in Live. Deny ac
 - Check a mismatched preview, multiple candidates, a recipient picker, missing Contacts permission, a touch during preview, Private mode and lock. Verify no automatic Send tap. Check manual fallback on a WhatsApp version without exposed preview controls.
 - On first launch inspect the blue foil, seam and Dot mark, drag halfway and release, then complete the drag and check onboarding continues.
 - Test pause with visible controls and with controls hidden. Check that pause does not resume an already paused player. Verify the existing calling path independently.
+
+## Window screenshot and exact control regression checks
+
+- On Android 13 and 14+, enable DOT Controls, start the wake word, switch to a harmless static page, and say “Hey Dot, take a screenshot”. Inspect the new PNG and dimensions. Repeat from Studio with another app behind it, and from Live.
+- Test “स्क्रीनशॉट लेकर यहाँ भेजो” with a receiving app and one that cannot handle images. Verify the current package or chooser, never an unrelated WhatsApp contact. Repeat with Instagram, then cancel before sending.
+- Check locked and secure windows, a changed target during capture, rapid repeats and a contact with two numbers. No old screenshot should replace a failed capture.
+- Open Brave with Downloads adjacent to the tab switcher. Try “ब्रेव ब्राउज़र खोल के टैब खोलो”, “open tabs” and “new tab”. Verify the selected button, then test duplicate visible labels and a changed window. Neither ambiguity nor a stale node should result in a coordinate tap.

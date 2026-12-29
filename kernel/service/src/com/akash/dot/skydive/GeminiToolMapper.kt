@@ -417,7 +417,7 @@ internal object GeminiToolMapper {
                     .put("enum", JSONArray().put("play_pause").put("pause").put("play").put("next").put("previous").put("volume_up").put("volume_down").put("mute"))
                     .put("description", "Media action")))
             .put("required", JSONArray().put("action"))))
-        .put(fn("tap_text", "Find an exact chat name, button, contact, or visible text on the screen and tap its exact center. ALWAYS prefer this over tap(x,y) when opening a specific chat or tapping a labeled button.", JSONObject()
+        .put(fn("tap_text", "Find an exact chat name, button, contact, or visible text on the screen and activate its unique accessibility control. ALWAYS prefer this over tap(x,y) when opening a specific chat or tapping a labeled button.", JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
                 .put("text", JSONObject().put("type", "STRING").put("description", "Exact visible text or button label to tap"))

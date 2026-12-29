@@ -173,48 +173,49 @@ internal object SkydiveNodeFinder {
         return null
     }
 
-    /** Compact list of visible labeled (or camera/gallery id-bearing) items with normalized (0..1000) centers. */
-    fun listElements(ax: SkydiveWindows, screen: Rect, limit: Int = 50): String {
+    /** Read headings, labels and actionable controls independently, including icon descriptions. */
+    fun listElements(ax: SkydiveWindows, screen: Rect, limit: Int = 70): String {
         val root = safeRoot(ax) ?: return "No accessible screen elements available."
-        val items = ArrayList<String>()
-        val seen = HashSet<String>()
+        val groups = linkedMapOf("Headings" to linkedSetOf<String>(), "Controls" to linkedSetOf(),
+            "Fields" to linkedSetOf(), "Text" to linkedSetOf())
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
         val bounds = Rect()
-        val w = maxOf(1, screen.width() - 1)
-        val h = maxOf(1, screen.height() - 1)
-
-        while (queue.isNotEmpty() && visited < 400 && items.size < limit) {
+        while (queue.isNotEmpty() && visited++ < 700) {
             val node = queue.removeFirst()
-            visited++
-            if (!node.isVisibleToUser || node.isPassword) continue
-
-            val text = nodeTextOrDesc(node)
-            val idTail = nodeIdTail(node)
-            val label = when {
-                text.isNotEmpty() && text.length <= 60 -> text
-                node.isClickable && idTail.isNotEmpty() && idTail.length <= 40 -> "#$idTail"
+            if (node.isPassword) continue
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::addLast)
+            if (!node.isVisibleToUser) continue
+            node.getBoundsInScreen(bounds)
+            if (!bounds.intersect(screen)) continue
+            val group = when {
+                node.isHeading -> "Headings"
+                node.isEditable -> "Fields"
+                node.isClickable || node.isCheckable || node.isLongClickable -> "Controls"
+                else -> "Text"
+            }
+            val label = listOfNotNull(if (node.isEditable) node.hintText else node.text,
+                node.contentDescription).map { it.toString().trim().take(80) }.filter { it.isNotBlank() }
+                .distinct().joinToString(" / ")
+            val id = if (group == "Controls") nodeIdTail(node).take(48) else ""
+            if (label.isBlank() && id.isBlank()) continue
+            val state = when {
+                !node.isEnabled -> "disabled"
+                node.isSelected -> "selected"
+                node.isCheckable -> if (node.isChecked) "checked" else "unchecked"
                 else -> ""
             }
-            if (label.isNotEmpty()) {
-                node.getBoundsInScreen(bounds)
-                val cx = bounds.centerX()
-                val cy = bounds.centerY()
-                if (bounds.width() > 8 && bounds.height() > 8 && screen.contains(cx, cy)) {
-                    val nx = ((cx * 1000.0) / w).roundToInt().coerceIn(0, 1000)
-                    val ny = ((cy * 1000.0) / h).roundToInt().coerceIn(0, 1000)
-                    val key = "${label.lowercase()}@${nx / 20},${ny / 20}"
-                    if (seen.add(key)) {
-                        items.add("\"${label.replace("\"", "'")}\"($nx,$ny)")
-                    }
-                }
-            }
-
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let(queue::addLast)
-            }
+            val entry = listOf(label,if (id.isEmpty()) "" else "#$id",state).filter { it.isNotEmpty() }.joinToString(" ")
+            val x = ((bounds.centerX()-screen.left)*1000.0/screen.width()).roundToInt()
+            val y = ((bounds.centerY()-screen.top)*1000.0/screen.height()).roundToInt()
+            groups.getValue(group).add("$entry ($x,$y)")
         }
-        return if (items.isEmpty()) "No labeled elements found." else items.joinToString("; ")
+        var remaining = limit
+        return groups.mapNotNull { (name,items) ->
+            val entries = items.take(minOf(remaining,if (name == "Headings") 12 else limit))
+            remaining -= entries.size
+            if (entries.isEmpty()) null else "$name: " + entries.joinToString("; ")
+        }.joinToString("\n").ifEmpty { "No labeled elements found." }
     }
 }

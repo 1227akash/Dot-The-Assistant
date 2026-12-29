@@ -451,7 +451,7 @@ class StudioActivity : ComponentActivity() {
         voicePreview = { words -> result.text = if (words.isEmpty()) "" else "Listening… $words" }
         label("Say Aman ko message bhejo ki main aa raha hoon. WhatsApp is the default. Enable Dot Controls to tap Send in a verified chat. Say SMS explicitly for carrier messages.",13f,fgMuted)
         toggle("instantVoice","Run clear final voice commands immediately",defaultValue = true)
-        label("In Live, allow screen sharing and say take a screenshot, start screen recording or stop recording. Silent clips save to Movies/Dot. Say screenshot le ke WhatsApp par Aman ko bhej do. A verified WhatsApp preview can send automatically. Say pause video in Quick Commands or Live.",13f,fgMuted)
+        label("For screenshots, enable DOT Controls. Start the wake word, switch to the app and say Hey Dot, take a screenshot. In Quick Commands, Dot moves aside to capture the app behind it. Say screenshot लेकर यहाँ भेजो to share back to that app. Verify the recipient before sending. Silent screen recording still needs Live screen sharing.",13f,fgMuted)
         label("Try YouTube par cricket highlights chalao. In Live, ask for the first or second visible video. Requires DOT Controls.",13f,fgMuted)
         button("Voice names · अमन = Aman Verma") {
             val vault = GeminiConfig(this,"local_aliases")

@@ -118,7 +118,7 @@ internal class ScreenFiles(private val app: Context) {
 
 
     /** Resolve on a worker. Never substitute an unrelated gallery item. */
-    fun share(command: CaptureCommand, fresh: Uri? = null): MediaPreview.Share {
+    fun share(command: CaptureCommand, fresh: Uri? = null, currentApp: String? = null): MediaPreview.Share {
         val video = command.op == CaptureOp.SHARE_VIDEO
         if (video) check(retryClip())
         val uri = fresh ?: Uri.parse(checkNotNull(app.studio.getString(if (video) "lastDotClip" else "lastDotShot",null)))
@@ -131,6 +131,22 @@ internal class ScreenFiles(private val app: Context) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val target = command.recipient
+        val packages = when (command.destination) {
+            Destination.CURRENT -> listOfNotNull(currentApp)
+            Destination.INSTAGRAM -> listOf("com.instagram.android")
+            Destination.CHATGPT -> listOf("com.openai.chatgpt")
+            Destination.WHATSAPP -> listOf("com.whatsapp","com.whatsapp.w4b")
+            else -> emptyList()
+        }
+        if (packages.isNotEmpty()) {
+            // Never translate an Instagram handle into a WhatsApp contact.
+            if (packages.any { send.setPackage(it).resolveActivity(app.packageManager) != null }) {
+                return MediaPreview.Share(send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),target,null)
+            }
+            send.setPackage(null)
+            return MediaPreview.Share(Intent.createChooser(send,"App unavailable · choose where to share")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),null,null)
+        }
         if (target != null) {
             val entry = checkNotNull(app.lookupNumber(target,forMedia=true))
             check(entry.spokenAlias != null || GeminiToolMapper.exactContact(target,entry))

@@ -26,7 +26,11 @@ internal object MediaPreview {
         val touches = ax.touchSequence
         if (runCatching { ax.startActivity(item.intent) }.isFailure) return done(false,"Could not open WhatsApp or share sheet")
         if (item.name == null || item.number == null || pkg !in listOf("com.whatsapp","com.whatsapp.w4b"))
-            return done(true,"Choose a recipient in the share sheet.")
+            return done(true,when (pkg) {
+                "com.openai.chatgpt" -> "Check the ChatGPT conversation and tap Send."
+                "com.instagram.android" -> "Choose Direct, verify the recipient and tap Send."
+                else -> "Choose the recipient and confirm sharing."
+            })
         val main = Handler(Looper.getMainLooper())
         val deadline = SystemClock.elapsedRealtime() + 7500
         var previewWindow: Int? = null

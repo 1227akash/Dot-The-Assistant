@@ -58,7 +58,7 @@
     <string name="voice_output_off">Voice output off (captions only)</string>
     <string name="voice_greeting">"I'm ready!"</string>
     <string name="working">Working</string>
-    <string name="access">During a session, DOT reads the focused window, taps, swipes and edits text on your behalf. Screen sharing starts separately. Return to DOT and tap Stop to end control.</string>
+    <string name="access">During a session, DOT reads the focused window, taps, swipes and edits text on your behalf. Screenshot commands can capture the active app outside Live. Screen sharing starts separately. Return to DOT and tap Stop to end control.</string>
     <string name="meet_joy">Open the foil pouch to meet DOT</string>
     <string name="greeting">"Hi, I'm DOT."</string>
     <string name="sharing_notice">While in use, DOT shares microphone and screen input with Gemini using your API key.</string>

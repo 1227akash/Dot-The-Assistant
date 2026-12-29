@@ -14,6 +14,9 @@ import kotlinx.coroutines.withContext
 import android.speech.*
 import android.widget.Toast
 import com.akash.dot.skydive.CaptureCommand
+import com.akash.dot.skydive.Destination
+import com.akash.dot.skydive.WindowShot
+import com.akash.dot.skydive.SkydiveWindows
 import com.akash.dot.skydive.CaptureOp
 import com.akash.dot.skydive.ScreenFiles
 import com.akash.dot.skydive.DeviceControls
@@ -114,7 +117,8 @@ internal data class StepResult(val message: String, val outcome: Outcome = Outco
 internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false): StepResult {
     fun fail(message: String) = StepResult(message,Outcome.FAILED)
     val text = raw.trim().lowercase()
-    VoiceCommand.message(raw)?.let { message ->
+    val capture = CaptureCommand.parse(raw)
+    if (capture == null) VoiceCommand.message(raw)?.let { message ->
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS),31)
             return fail("Allow Contacts and repeat the command")
@@ -123,7 +127,22 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
             ?: return fail("No unique number. Say the full contact name.")
         return SendCommand.start(this,message,contact,batch)
     }
-    CaptureCommand.parse(raw)?.let { command ->
+    capture?.let { command ->
+        if (command.op == CaptureOp.PHOTO ||
+            (command.op == CaptureOp.SHARE_PHOTO && command.destination == Destination.CURRENT)) {
+                val ax = SkydiveWindows.instance ?: return fail("Enable DOT Controls in Accessibility")
+                if (batch || !canAct() || studio.getBoolean("protective",false) || studio.getBoolean("private",false))
+                    return fail("Use one command outside Private or Protective mode")
+                if (!moveTaskToBack(true)) return fail("Open the app first and use the wake word")
+                ax.mainExecutor.execute {
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        WindowShot.take(ax,command,{ SkydiveWindows.instance === ax }) { _, detail ->
+                            Toast.makeText(ax,detail,Toast.LENGTH_LONG).show()
+                        }
+                    },600)
+                }
+                return StepResult("Capturing the app behind Dot",Outcome.OPENED)
+            }
         when (command.op) {
             CaptureOp.PAUSE -> {
                 val audio = getSystemService(AudioManager::class.java) ?: return fail("Player unavailable")
@@ -325,6 +344,15 @@ class WakeService : Service(), RecognitionListener {
         stopped = true
         StudioActivity.visible?.let {
             it.heard(command,VoiceCommand.reliable(confidence))
+            return finishListening()
+        }
+        val photo = CaptureCommand.parse(command)
+        val ax = SkydiveWindows.instance
+        if (ax != null && wake != null && photo != null && photo.op in setOf(CaptureOp.PHOTO,CaptureOp.SHARE_PHOTO) && VoiceCommand.reliable(confidence) &&
+            studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false)) {
+            WindowShot.take(ax,photo,{ SkydiveWindows.instance === ax }) { _, detail ->
+                Toast.makeText(ax,detail,Toast.LENGTH_LONG).show()
+            }
             return finishListening()
         }
         val open = Intent(this,StudioActivity::class.java).putExtra("heard",command).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

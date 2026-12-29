@@ -34,20 +34,27 @@ Open **••• → Dot Studio** outside a Live session, or choose **Dot Studio
 
 ### Screen capture and playback
 
-Start a Live voice session with DOT Controls enabled and approve Android screen sharing. Use one clear command at a time. Capture requires an active, unlocked, permitted screen. Screen Tutor, Private mode and Protective Assistant restrict capture.
+Enable DOT Controls in Accessibility. For a single screenshot without Live, start the wake word in Quick Commands, switch to the desired app and say “Hey Dot, स्क्रीनशॉट ले लो” while listening is active. This requires immediate execution and a clear final recognition result. If you run the command from Studio, Dot moves its task to the background and captures the app behind it. Android 14+ uses the active window. Android 13 captures the visible display including overlays. For recording, start Live and approve screen sharing. Capture requires an active, unlocked, permitted screen. Screen Tutor, Private mode and Protective Assistant restrict capture.
 
 | Say | Result |
 | --- | --- |
-| “स्क्रीनशॉट ले लो” or “take a screenshot” | Save the shared view as a PNG in Pictures/Screenshots/Dot. |
+| “स्क्रीनशॉट ले लो” or “take a screenshot” | Save the active view as a PNG in Pictures/Screenshots/Dot. |
 | “स्क्रीन रिकॉर्डिंग चालू करो” or “start screen recording” | Record a silent MP4 from the shared display. The microphone remains available for commands. |
 | “रिकॉर्डिंग बंद करो” or “stop recording” | Save the clip in Movies/Dot without ending Live. You can also use Stop recording in the session notification. |
 | “वीडियो रोक दो” or “pause video” | Request pause from a supported player. Quick Commands also supports the pause media key. |
 | “स्क्रीनशॉट ले के व्हाट्सएप में अमन को भेज दे” | Take a new screenshot, save it and open that PNG in WhatsApp for Aman. |
 | “अमन को स्क्रीनशॉट भेजो” or “send last recording to Aman” | Share the last saved Dot screenshot or recording with the named WhatsApp contact. |
+| “स्क्रीनशॉट लेकर यहाँ भेजो” | Share a fresh screenshot to the current app. Check the chat and tap Send. |
+| “इसे यहाँ भेजो” | Share the last saved Dot screenshot to the active app. |
+| “स्क्रीनशॉट लेकर इंस्टा पर भेजो” | Open Instagram sharing. Select Direct and the recipient, then send. |
 | “Share screenshot” or “share video” | Open the Android share sheet for the last corresponding Dot file. |
 | “Call Aman” | Use the existing contact lookup and calling permissions. |
 
-For a named share, grant Contacts and use a unique contact or set a Voice names alias. With DOT Controls enabled, Dot attempts one Send tap only when the new WhatsApp media preview shows a matching recipient and an identifiable Send button. A touch, timeout or different layout can leave the preview open. Check the chat and attachment before sending manually. A tap does not confirm delivery.
+An app can open a recipient picker instead of the current conversation. If it cannot accept a share, use the Android chooser. A share request does not confirm delivery.
+
+In Live, try “ब्रेव ब्राउज़र खोल के टैब खोलो”. Dot checks the tab switcher separately from New tab and Downloads. Screen descriptions group headings, controls, fields and text when exposed by the app. Label actions require one matching accessible control. If it cannot be identified, no adjacent coordinates are tapped.
+
+For a named WhatsApp share, grant Contacts and use a unique contact or set a Voice names alias. With DOT Controls enabled, Dot attempts one Send tap only when the new WhatsApp media preview shows a matching recipient and an identifiable Send button. A touch, timeout or different layout can leave the preview open. Check the chat and attachment before sending manually. A tap does not confirm delivery.
 
 The recording uses the shared screen with encoder-compatible dimensions. Video frames go to the recorder instead of the Live model until you stop. Finish recording before taking a screenshot or sharing a capture. Rotation that resizes the shared display and ending the session stop the recording and attempt to save it. Very short clips may not produce a usable file. Protected screens can be blank or terminate sharing. Voice capture requires a recognized current transcript. Generic gallery sharing remains separate.
 
