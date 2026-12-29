@@ -39,6 +39,12 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     fun signal(state: DotState) = pointer.signal(state)
 
+    fun keepAwake(enabled: Boolean) {
+        val params = layer.layoutParams as? WindowManager.LayoutParams ?: return
+        params.flags = if (enabled) params.flags or FLAG_KEEP_SCREEN_ON else params.flags and FLAG_KEEP_SCREEN_ON.inv()
+        if (layer.isAttachedToWindow) runCatching { wm.updateViewLayout(layer, params) }
+    }
+
     fun connected(voice: Boolean) {
         if (voice) pointer.greet() else pointer.finishConnecting()
     }

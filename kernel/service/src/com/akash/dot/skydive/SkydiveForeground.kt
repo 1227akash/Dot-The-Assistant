@@ -28,8 +28,10 @@ class SkydiveForeground : android.app.Service() {
     private val timing by lazy { JSONObject(assets.open("skydive/timing.json").bufferedReader()
         .use { it.readText() }) }
     private val transport get() = timing.getJSONObject("transport")
-    val handshake get() = transport.getInt("skydiveHandshakeMs")
-    private val deadline = Runnable { end("Connection timed out") }
+    private var remainingMs = -1L
+    private var connectedAt: Long? = null
+    private val timeout = Runnable { end(getString(R.string.pill_timeout), timedOut = true) }
+    private var waitingMessage = ""
     private val start = SystemClock.elapsedRealtime()
     private val meter by lazy { com.akash.dot.Usage(this) }
     private lateinit var ax: SkydiveWindows
@@ -87,7 +89,14 @@ class SkydiveForeground : android.app.Service() {
             .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop sharing and control")
             .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        try {
+            startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        } catch (_: RuntimeException) {
+            meter.finish()
+            MainActivity.update("Screen sharing permission expired. Start Live again.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         microphone = if (task.isEmpty()) SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
             status = { if (active === this) MainActivity.update(getString(it)) }
@@ -101,16 +110,12 @@ class SkydiveForeground : android.app.Service() {
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
-            check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
             val initialSize = captureSize()
             lastCaptureSize = initialSize
             peer = GeminiSession(
                 this, ax, projection, initialSize, apiKey,
                 config.voiceOutputEnabled, config.captionsEnabled
             ).also { it.start() }
-            main.postDelayed(deadline, handshake.toLong())
-            main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
-                transport.getLong("skydiveCallMs"))
         } catch (_: Exception) { end("Could not start screen sharing. Check app control and try again.") }
         return START_NOT_STICKY
     }
@@ -136,10 +141,31 @@ class SkydiveForeground : android.app.Service() {
 
     internal fun signal(state: DotState) { if (active === this) controls?.signal(state) }
 
-    fun connected(voice: Boolean) {
+    internal fun waiting(offline: Boolean) {
         if (active !== this) return
-        main.removeCallbacks(deadline)
-        controls?.connected(voice)
+        connectedAt?.let {
+            main.removeCallbacks(timeout)
+            remainingMs = (remainingMs - (SystemClock.elapsedRealtime() - it)).coerceAtLeast(0L)
+            connectedAt = null
+        }
+        microphone?.disconnect()
+        val text = if (offline) "Offline · Live will reconnect automatically" else "Reconnecting to Live…"
+        if (waitingMessage == text) return
+        waitingMessage = text
+        controls?.keepAwake(false)
+        controls?.announce(text)
+        MainActivity.update(text)
+    }
+
+    fun connected(voice: Boolean) {
+        if (active !== this || connectedAt != null) return
+        val first = remainingMs < 0
+        if (first) remainingMs = transport.getLong("skydiveCallMs")
+        connectedAt = SystemClock.elapsedRealtime()
+        main.postDelayed(timeout, remainingMs)
+        waitingMessage = ""
+        controls?.keepAwake(true)
+        if (first) controls?.connected(voice) else controls?.announce("Live reconnected")
         if (muted == true) signal(DotState.MUTED)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()

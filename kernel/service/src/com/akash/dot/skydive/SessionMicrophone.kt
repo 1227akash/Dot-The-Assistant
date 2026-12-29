@@ -11,6 +11,15 @@ internal class SessionMicrophone(
         private set
     private var connected = false
 
+    private var epoch = 0L
+
+    fun disconnect() {
+        if (!connected) return
+        connected = false
+        epoch++
+        if (!muted) record(false) {}
+    }
+
     fun connect() {
         if (connected) return
         connected = true
@@ -25,8 +34,9 @@ internal class SessionMicrophone(
     }
 
     private fun applyMute(value: Boolean) {
+        val source = ++epoch
         record(!value) {
-            if (muted == value) status(if (value) R.string.microphone_muted else R.string.listening)
+            if (connected && source == epoch && muted == value) status(if (value) R.string.microphone_muted else R.string.listening)
         }
     }
 }

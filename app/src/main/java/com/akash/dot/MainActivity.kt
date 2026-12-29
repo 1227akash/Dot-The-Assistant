@@ -470,11 +470,11 @@ class MainActivity : ComponentActivity() {
         pendingStart = false
         if (result == RESULT_OK && data != null && gemini.hasKey && !live) {
             if (!connected) message = getString(R.string.controls_timeout)
-            else startForegroundService(
+            else try { startForegroundService(
                 Intent(this, SkydiveForeground::class.java)
                     .putExtra("projection", data)
                     .putExtra("task", "")
-            )
+            ) } catch (_: RuntimeException) { message = "Could not start sharing. Open Dot and try again." }
         }
         refresh()
     }

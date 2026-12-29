@@ -170,7 +170,13 @@ internal object AppUpdater {
     fun checkForUpdates(activity: Activity, manual: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!manual && (dialogShowing || now - lastAutoCheckAt < AUTO_CHECK_INTERVAL_MS)) return
-        if (!manual) lastAutoCheckAt = now
+        if (!manual) {
+            val offline = runCatching {
+                activity.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork == null
+            }.getOrDefault(false)
+            if (offline) return
+            lastAutoCheckAt = now
+        }
 
         val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val currentVer = currentVersionName(activity)
