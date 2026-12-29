@@ -1,0 +1,28 @@
+name: DOT 3.5.0 production build
+on:
+  push:
+    branches: [release/build-v3.5.0]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fcfc62b14c52164946f939da35cbdec438de2e03
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"'
+      - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - run: sha256sum app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-dot-350
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
