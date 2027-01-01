@@ -10,7 +10,7 @@ Open **Dot Studio** from the three-dot menu outside Live. Quick Commands works w
 | Routines | Choose Custom, enter `media volume 25%` and schedule it a few minutes ahead. Check the confirmation, then cancel when finished. | Android may defer the alarm. It adjusts only media volume, including while locked. Other routines send a review notification. Private mode skips that day's run. Editing and saving an automatic routine cancels its schedule. |
 | Notes & Memory | Run `remember laptop = Windows 11`, confirm and ask `Mera laptop kya hai?`. Edit, export, then delete it. | Recall works offline. The export contains named facts only and is unencrypted. Store it privately. |
 | Offline AI | Try `battery` in airplane mode. On supported hardware prepare Nano with Wi-Fi, then try a short general question offline. | Device commands work independently of the model. No automatic cloud fallback. |
-| Voice & motion | Pick Hindi dictation and an installed speech pack. Use Speak once. Change voice and speed, then start Live. | Input bars follow microphone levels when the recognizer reports them. The cursor reflects microphone, playback and tool states. Reduced motion disables idle rocking. |
+| Voice & motion | Choose hi-IN in Dictation language and test Hindi offline in airplane mode. Use Speak once. Change voice and speed, then start Live. | Input bars follow microphone levels when the recognizer reports them. The cursor reflects microphone, playback and tool states. Reduced motion disables idle rocking. |
 | Laptop Remote | Follow [the companion instructions](../desktop/README.md). Try Speak a Windows command → Next slide. | Review the command on Android. PowerPoint or Impress should be focused on the PC. Switching apps disconnects the link. |
 | Teach Mode | Routines → Start a new demonstration. Run `time` then `battery` individually. Finish, name it `focus`, save and run `run focus`. | Review both steps before replay. Teaching records commands, not arbitrary gestures or background activity. Limit 20 lessons, 12 steps each. |
 | Screen Tutor | Quick Commands → Screen Tutor. Start a fresh Live session and ask where to tap. | Dot can describe, point and highlight. It should never inject a tap, swipe, key or text, open apps or call anyone in this mode. Screen content still goes to Gemini. |
@@ -59,7 +59,7 @@ Use dedicated test contacts and accounts you control. Disable carrier sending un
 2. Test a unique first name, duplicate numbers under one name, a missing contact and an explicit voice name. Check that a stale mapping cannot call a different partial match.
 3. Say “Aman ko message bhejo ki time then call Rahul”. Inspect the WhatsApp recipient and entire text. Verify one Send tap, no call to Rahul and no SMS. Try the same with a missing accessibility service, a changed chat, changed text, a touch, Protective Assistant and screen lock. Expect no automatic tap in each case.
 4. In Live compare a draft request with a send request. Repeat in Screen Tutor. Verify that a missing current transcript cannot trigger the message tool. Test WhatsApp unavailable and SMS permission denied separately.
-5. Time speech end to first visible action on device. Record the phone model, installed speech pack and WhatsApp version. Host tests do not validate real app view IDs, speech quality, delivery or latency.
+5. Time speech end to first visible action on device. Record the phone model, TinyASR language and WhatsApp version. Host tests do not validate real app view IDs, speech quality, delivery or latency.
 
 ## Calls and video selection
 

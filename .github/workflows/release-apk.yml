@@ -40,7 +40,7 @@ jobs:
           java-version: '21'
       - name: Install Android SDK 37
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.2.12479018"
       - name: Run unit tests and build production APK
         run: bash gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleRelease
       - name: Sign and verify APK

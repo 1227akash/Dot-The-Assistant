@@ -61,7 +61,7 @@
     <string name="access">During a session, DOT reads the focused window, taps, swipes and edits text on your behalf. Screenshot commands can capture the active app outside Live. Screen sharing starts separately. Return to DOT and tap Stop to end control.</string>
     <string name="meet_joy">Open the foil pouch to meet DOT</string>
     <string name="greeting">"Hi, I'm DOT."</string>
-    <string name="sharing_notice">While in use, DOT shares microphone and screen input with Gemini using your API key.</string>
+    <string name="sharing_notice">TinyASR turns speech into text on this phone. Live shares the text and shared screen images with Gemini using your API key.</string>
     <string name="enable_controls">Turn on %1$s to let DOT use any apps you have installed.</string>
     <string name="access_help_title">Did Android block DOT?</string>
     <string name="access_help">In App info, tap ⋮ and choose\n<b>Allow restricted settings</b>.</string>

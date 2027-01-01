@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.0 · version code 23 (unreleased)
+
+- Use bundled Hindi and English TinyASR models for all microphone input. Live sends recognized text to Gemini.
+- Review Quick Commands by default unless immediate execution was enabled.
+
 ## 3.5.2 · version code 21
 
 - Match short spoken names against the most recent outgoing call, including unanswered attempts.

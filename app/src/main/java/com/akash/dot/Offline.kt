@@ -374,20 +374,19 @@ class WakeService : Service() {
 
     private fun wake(text: String): String? {
         val phrase = studio.getString("phrase", "Hey Dot")!!
-        return LocalCommands.wake(text, phrase) ?: if (phrase.equals("Hey Dot", true))
-            LocalCommands.wake(text, "हे डॉट") else null
+        return LocalCommands.wake(TinyTurns.normalizeWake(text, phrase), phrase)
     }
 
     private fun onFinal(words: String) {
         if (!allowed()) return finishListening()
         val text = words.trimEnd('.', '!', '?', '।', ' ')
-        // TinyASR's end-of-turn probability is not recognition confidence.
-        val confidence: Float? = null
+        // No word confidence scores. Immediate actions require explicit opt-in.
+        val immediate = studio.getBoolean("instantVoice", false)
         if (text.isBlank()) return
         val wake = wake(text)
         val command = wake ?: if (single) text.trim() else return
         if (command.isBlank()) {
-            if (!single && VoiceCommand.reliable(confidence)) {
+            if (!single) {
                 awaitingWakeCommand = true
                 single = true
                 handler.postDelayed({ finishListening() },12000)
@@ -396,7 +395,7 @@ class WakeService : Service() {
             return finishListening()
         }
         StudioActivity.visible?.let {
-            it.heard(command,VoiceCommand.reliable(confidence))
+            it.heard(command, immediate)
             return finishListening()
         }
         busy = true
@@ -409,15 +408,15 @@ class WakeService : Service() {
             handler.postDelayed({ busy = false },400)
         }
         val call = VoiceCommand.callTarget(command)
-        if (awakened && call != null && VoiceCommand.reliable(confidence) &&
-            studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false) &&
+        if (awakened && call != null && immediate &&
+            !studio.getBoolean("protective",false) &&
             checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED &&
             checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             val requestedAt = SystemClock.elapsedRealtime()
             Thread({
                 val match = runCatching { lookupNumber(call,forCall=true) }.getOrNull()
                 handler.post {
-                    if (stopped || SkydiveForeground.active != null || studio.getBoolean("private",false) ||
+                    if (!allowed() ||
                         SystemClock.elapsedRealtime()-requestedAt > 7000) return@post finishListening()
                     val result = VoiceDial.start(ax ?: this,call,match)
                     Toast.makeText(applicationContext,result.message,Toast.LENGTH_SHORT).show()
@@ -426,16 +425,16 @@ class WakeService : Service() {
             },"DOT-RecentCall").start()
             return
         }
-        if (ax != null && awakened && chat != null && VoiceCommand.reliable(confidence) &&
-            studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false)) {
+        if (ax != null && awakened && chat != null && immediate &&
+            !studio.getBoolean("protective",false)) {
             ChatOpener.open(ax,chat,{ !stopped && SkydiveWindows.instance === ax }) { _, detail ->
                 Toast.makeText(ax,detail,Toast.LENGTH_SHORT).show()
                 resumeWake()
             }
             return
         }
-        if (ax != null && awakened && photo != null && photo.op in setOf(CaptureOp.PHOTO,CaptureOp.SHARE_PHOTO) && VoiceCommand.reliable(confidence) &&
-            studio.getBoolean("instantVoice",true) && !studio.getBoolean("protective",false)) {
+        if (ax != null && awakened && photo != null && photo.op in setOf(CaptureOp.PHOTO,CaptureOp.SHARE_PHOTO) && immediate &&
+            !studio.getBoolean("protective",false)) {
             WindowShot.take(ax,photo,{ !stopped && SkydiveWindows.instance === ax }) { _, detail ->
                 Toast.makeText(ax,detail,Toast.LENGTH_LONG).show()
                 resumeWake()

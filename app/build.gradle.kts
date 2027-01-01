@@ -10,8 +10,8 @@ android {
         applicationId = "com.akash.dot"
         minSdk = 33
         targetSdk = 37
-        versionCode = 22
-        versionName = "3.5.3"
+        versionCode = 23
+        versionName = "3.6.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -61,7 +61,7 @@ dependencies {
 
 // Package the pinned engines and models with both variants. No runtime downloads.
 val tinyOutput = layout.buildDirectory.dir("tinyasr")
-val prepareTinySpeech by tasks.registering(Exec::class) {
+val prepareTinySpeech = tasks.register<Exec>("prepareTinySpeech") {
     inputs.dir(rootProject.file("native"))
     outputs.dirs(tinyOutput.map { it.dir("assets") }, tinyOutput.map { it.dir("jni") })
     commandLine("bash", rootProject.file("native/build.sh").absolutePath)

@@ -34,6 +34,7 @@ bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 build() {
   local target="$1" abi="$2" cc="$3"
   mkdir -p "$base/jni/$abi"
+  if [[ "$abi" == armeabi-v7a ]]; then export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C target-feature=+neon"; fi
   rustup target add "$target"
   cargo build --manifest-path "$src/Cargo.toml" --offline --release --features c-api --target "$target" --target-dir "$base/rust"
   "$bin/${cc}33-clang" -std=c11 -shared -fPIC -O3 -Wl,-z,max-page-size=16384 -Wl,--no-undefined \

@@ -76,7 +76,7 @@ In **Dot Studio → Quick Commands**, grant Contacts and Phone for calls. Choose
 
 Enable **Allow direct calls** and **Allow recent call history** in Quick Commands. Say **अम को कॉल कर दे** or **call Ama**. Dot checks the latest 200 outgoing calls on this phone, including unanswered attempts. A name prefix of at least two characters can match a saved contact or a cached call name. The most recent matching number wins even if another number has the same name or more calls. Voice names still take priority. If history access is restricted or no recent call matches, Dot requires a unique complete first name, full name or saved voice name. Messages never use this ranking.
 
-Tap **Speak once** or start the wake word. Keep Quick Commands visible and unlocked. Partial words appear as a preview. Final results run by default unless the recognizer reports low confidence. Switch off **Run clear final voice commands immediately** for manual review. While the wake session is listening, a clear wake phrase and call command can place a call directly on an unlocked phone. Other commands may require notification review. For a message, put the recipient first, then the send instruction and text. Words like “then” inside the message are literal. Use one message per command. Live needs a complete current voice transcript to use its message tool.
+Tap **Speak once** or start the wake word. Keep Quick Commands visible and unlocked. Partial words appear as a preview. Quick Commands shows recognized text for review by default. **Run final voice commands immediately** enables automatic execution. Check this setting after upgrading because existing preferences are kept. While the wake session is listening, a clear wake phrase and call command can place a call directly on an unlocked phone. Other commands may require notification review. For a message, put the recipient first, then the send instruction and text. Words like “then” inside the message are literal. Use one message per command. Live needs a complete current voice transcript to use its message tool.
 
 WhatsApp is the default. Dot opens a chat via a WhatsApp link and uses **DOT Controls** accessibility to try one Send tap only with a matching visible title and identical draft. A changed interface, touch, locked phone or timeout can leave the message for review. Check the conversation before retrying. Protective Assistant and multi-step plans require manual sending. There is no automatic fallback to SMS. Enable optional SMS access only for explicit SMS commands. Neither a tap nor SMS submission proves delivery.
 
@@ -110,7 +110,7 @@ Dot can read shared content and take actions on your behalf. AI can choose the w
 
 | Access | How Dot uses it |
 | --- | --- |
-| Microphone and screen sharing | Sends live audio and shared screen images to Gemini Live. Tool results can include on-screen text. Review [Google’s API terms](https://ai.google.dev/gemini-api/terms). |
+| Microphone and screen sharing | TinyASR transcribes microphone audio on the phone. Live sends final text and shared screen images to Gemini Live. Tool results can include on-screen text. Review [Google’s API terms](https://ai.google.dev/gemini-api/terms). |
 | Accessibility | Reads interface elements and performs actions such as taps, scrolling and typing. You can disable DOT Controls in Android Settings. |
 | Phone and SMS | Direct calls need Phone permission. Optional SMS access sends explicitly requested carrier messages. If SMS access is unavailable Dot opens a draft. |
 | Optional call history | Checks outgoing numbers and cached names locally for the most recent prefix match. No call log is saved by Dot or sent to the model. |
@@ -133,9 +133,15 @@ Open **••• → Settings** to switch between light, dark and system appeara
 
 </details>
 
+## Voice input
+
+Speak once, wake listening, Laptop Remote and Live use [TinyASR](https://github.com/dkaraush/tinyasr/tree/caecfc07cc1ebc5cc13337642ae7641c56455a6d) and Silero VAD. Choose **Quick Commands → Dictation language** before starting. Select **hi-IN** for Hindi with English words or **en-IN / en-US** for English. Device default selects Hindi on Hindi phones and English elsewhere. Each session uses one language. Check names and messages before executing commands.
+
+The models are bundled (about 65 MiB compressed) and work offline. Gemini Live replies still require network access and an API key. The APK includes the Apache 2.0 and Silero MIT licenses in assets/tinyasr.
+
 ## Develop
 
-Set `ANDROID_HOME` (SDK 37, Build Tools 36.0.0+) and `JAVA_HOME` (JDK 17/21).
+Use Linux x86-64 or WSL with Git, gzip, rustup and stable Rust. Install Android NDK 27.2.12479018. The first build fetches pinned TinyASR sources, verifies model hashes and installs both Android Rust targets. Set `ANDROID_HOME` (SDK 37, Build Tools 36.0.0+) and `JAVA_HOME` (JDK 17/21).
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleDebug

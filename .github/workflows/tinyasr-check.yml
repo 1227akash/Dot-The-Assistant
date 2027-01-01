@@ -16,7 +16,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018"'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.2.12479018"'
       - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - run: |
           for item in assets/tinyasr/{hi.tzf,en.tzf,vad.onnx} lib/{arm64-v8a,armeabi-v7a}/libdot_speech.so; do

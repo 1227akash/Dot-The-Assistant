@@ -41,6 +41,10 @@ internal class TinySpeech(context: Context) : Closeable {
 
 internal class TinyTurns {
     companion object {
+        private val defaultWake = Regex("""^(?:hey,?\s+dot|हे,?\s+डॉट)(?=$|[\s,.!?।])[,!?.।\s]*""", RegexOption.IGNORE_CASE)
+        fun normalizeWake(text: String, phrase: String) =
+            if (phrase.equals("Hey Dot", true)) defaultWake.replaceFirst(text, "Hey Dot ").trim() else text
+
         fun hindi(setting: String?, device: String) = when (setting) {
             "hi-IN" -> true
             "en-IN", "en-US" -> false
