@@ -29,6 +29,7 @@ import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
 import com.akash.dot.GeminiConfig
+import com.akash.dot.TinySpeech
 import com.akash.dot.studio
 import com.akash.dot.lookupNumber
 import com.akash.dot.VoiceCommand
@@ -117,6 +118,7 @@ Important rules:
     @Volatile private var closed = false
     @Volatile private var setupReady = false
     @Volatile private var micEnabled = false
+    @Volatile private var micEpoch = 0L
     @Volatile var voiceOutputEnabled = initialVoiceOutput
         private set
     @Volatile var captionsEnabled = initialCaptionsEnabled
@@ -300,18 +302,6 @@ Important rules:
                             )
                         )
                 )
-                .put(
-                    "realtimeInputConfig",
-                    JSONObject().put(
-                        "automaticActivityDetection",
-                        JSONObject()
-                            .put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
-                            .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                            .put("prefixPaddingMs", 120)
-                            .put("silenceDurationMs", 320)
-                    )
-                )
-                .put("inputAudioTranscription", JSONObject())
                 .put("outputAudioTranscription", JSONObject())
                 .put(
                     "systemInstruction",
@@ -355,18 +345,6 @@ Important rules:
                 voiceTurn = ""
                 handledCommunication = false
                 handledLabel = false
-            }
-            content.optJSONObject("inputTranscription")?.optString("text")?.let {
-                if (micEnabled) {
-                    if (it.isNotBlank()) requireFreshSpeech = false
-                    voiceTurn = (voiceTurn + it).take(2001)
-                    if (!tutor && !localFeedback && CommandFeedback.local(voiceTurn)) {
-                        localFeedback = true
-                        flushAudioOutput()
-                        captionBuffer.setLength(0)
-                    }
-                    heardAt = SystemClock.elapsedRealtime()
-                }
             }
             val suppressSpeech = localFeedback
             // A spoken instruction can finish without a Gemini tool call, or arrive with turnComplete.
@@ -413,9 +391,7 @@ Important rules:
                 idleSignal()
                 captionBuffer.setLength(0)
             }
-            if (content.has("inputTranscription") && !playbackStarted) signal(DotState.THINKING)
             if (owner.studio.getBoolean("remember", false) && !owner.studio.getBoolean("private",false)) {
-                recentInput.append(content.optJSONObject("inputTranscription")?.optString("text").orEmpty())
                 if (content.optBoolean("turnComplete") && recentInput.isNotBlank()) {
                     val recent = recentInput.toString().takeLast(600)
                     recentInput.clear()
@@ -1478,6 +1454,7 @@ Important rules:
     @SuppressLint("MissingPermission")
     fun setRecording(enabled: Boolean, applied: () -> Unit) {
         if (closed || (enabled && owner.muted != false)) return
+        if (enabled != micEnabled) micEpoch++
         micEnabled = enabled
         if (!playbackStarted) idleSignal()
         if (enabled) {
@@ -1486,10 +1463,37 @@ Important rules:
             if (micThread == null) startMicLoop()
         } else {
             abandonDuckFocus()
-            val endMsg = JSONObject().put("realtimeInput", JSONObject().put("audioStreamEnd", true))
-            sendJson(endMsg.toString())
+            voiceTurn = ""
+            heardAt = 0L
+            requireFreshSpeech = true
+            localFeedback = false
         }
         main.post { if (!closed) applied() }
+    }
+
+    // The microphone worker only posts final, locally decoded turns. Keep command
+    // state on the same main thread as WebSocket callbacks and mute changes.
+    private fun submitSpeech(source: WebSocket, epoch: Long, text: String) {
+        current(source) {
+            if (!micEnabled || epoch != micEpoch || !setupReady || owner.studio.getBoolean("private", false))
+                return@current
+            requireFreshSpeech = false
+            voiceTurn = text.trimEnd('.', '!', '?', '।', ' ').take(2001)
+            handledCommunication = false
+            handledLabel = false
+            heardAt = SystemClock.elapsedRealtime()
+            localFeedback = !tutor && CommandFeedback.local(voiceTurn)
+            if (localFeedback || playbackStarted) {
+                flushAudioOutput()
+                captionBuffer.clear()
+            }
+            if (owner.studio.getBoolean("remember", false)) {
+                recentInput.clear()
+                recentInput.append(text.takeLast(600))
+            }
+            signal(DotState.THINKING)
+            sendJson(JSONObject().put("realtimeInput", JSONObject().put("text", text)).toString(), socket = source)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -1505,7 +1509,7 @@ Important rules:
                 INPUT_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuf * 2, MIC_CHUNK_BYTES * 4)
+                maxOf(minBuf * 2, 32000)
             )
         } catch (e: Exception) {
             Log.w("DOT", "AudioRecord init failed", e)
@@ -1531,41 +1535,40 @@ Important rules:
         audioRecord = record
         micThread = Thread({
             try {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-                val buf = ByteArray(MIC_CHUNK_BYTES)
-                var recordingOn: WebSocket? = null
-                while (!closed) {
-                    val source = ws
-                    if (recordingOn != null && (!micEnabled || !setupReady || source !== recordingOn)) {
-                        record.stop()
-                        recordingOn = null
-                    }
-                    if (!micEnabled || !setupReady || source == null) {
-                        runCatching { Thread.sleep(40L) }
-                        continue
-                    }
-                    if (recordingOn == null) {
-                        record.startRecording()
-                        recordingOn = source
-                    }
-                    val read = record.read(buf, 0, buf.size)
-                    check(read >= 0)
-                    if (read > 0 && micEnabled && setupReady && !closed) {
-                        val b64 = Base64.encodeToString(buf, 0, read, Base64.NO_WRAP)
-                        val msg = JSONObject().put(
-                            "realtimeInput",
-                            JSONObject().put(
-                                "audio",
-                                JSONObject()
-                                    .put("data", b64)
-                                    .put("mimeType", "audio/pcm;rate=16000")
-                            )
-                        )
-                        sendJson(msg.toString(), socket = source)
+                TinySpeech(owner).use { speech ->
+                    val buf = ShortArray(MIC_CHUNK_BYTES / 2)
+                    var recordingOn: WebSocket? = null
+                    var epoch = -1L
+                    while (!closed) {
+                        val source = ws
+                        val stamp = micEpoch
+                        val enabled = micEnabled && setupReady && !owner.studio.getBoolean("private", false)
+                        if (recordingOn != null && (!enabled || source !== recordingOn || epoch != stamp)) {
+                            record.stop()
+                            recordingOn = null
+                            speech.discard()
+                        }
+                        if (!enabled || source == null) {
+                            Thread.sleep(40L)
+                            continue
+                        }
+                        if (recordingOn == null) {
+                            record.startRecording()
+                            check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                            recordingOn = source
+                            epoch = stamp
+                        }
+                        val read = record.read(buf, 0, buf.size)
+                        check(read > 0)
+                        if (micEnabled && setupReady && !closed && stamp == micEpoch && ws === source) {
+                            speech.accept(buf, read) { text -> submitSpeech(source, stamp, text) }
+                        }
                     }
                 }
-            } catch (_: RuntimeException) {
-                if (!closed) finish("Microphone unavailable. Check microphone access.")
+            } catch (_: Exception) {
+                if (!closed) finish("Check microphone access and TinyASR models.")
+            } catch (_: LinkageError) {
+                if (!closed) finish("TinyASR is unavailable on this device.")
             }
         }, "DOT-Mic").apply { start() }
     }

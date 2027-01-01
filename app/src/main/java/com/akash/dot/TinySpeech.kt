@@ -61,22 +61,29 @@ internal class TinyTurns {
     }
 
     fun read(events: JSONArray, preview: (String) -> Unit, done: (String) -> Unit) {
+        // EOU is a prediction and can arrive before the final decode. A commit
+        // can also freeze a prefix while the speaker is still talking.
+        var complete = false
         for (i in 0 until events.length()) {
             val event = events.getJSONObject(i)
             when (event.getString("type")) {
-                "commit" -> append(committed, event.getJSONArray("words"))
+                "commit" -> {
+                    append(committed, event.getJSONArray("words"))
+                    complete = true
+                }
                 "partial" -> {
                     val draft = StringBuilder(committed)
                     append(draft, event.optJSONArray("open"))
                     append(draft, event.optJSONArray("tail"))
-                    preview(draft.toString())
-                }
-                "eou" -> {
-                    val text = committed.toString().trim()
-                    clear()
-                    if (text.isNotBlank()) done(text)
+                    complete = draft.length == committed.length
+                    if (!complete) preview(draft.toString())
                 }
             }
+        }
+        if (complete && committed.isNotEmpty()) {
+            val text = committed.toString().trim()
+            clear()
+            if (text.isNotBlank()) done(text)
         }
     }
 }
