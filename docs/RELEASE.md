@@ -18,9 +18,9 @@ On Windows, replace the example path and run in PowerShell to copy the encoded k
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\Keys\dot-release.jks")) | Set-Clipboard
 ```
 
-3. Check `versionName` and `versionCode` in `app/build.gradle.kts`. Increase both before each subsequent release. The workflow reads the resulting APK version, so 3.5.0 produces tag `v3.5.0`, `DOT-v3.5.0.apk` and `DOT-v3.5.0.apk.sha256`.
+3. Check `versionName` and `versionCode` in `app/build.gradle.kts`. Increase both before each subsequent release. The workflow reads the resulting APK version, so 3.6.0 produces tag `v3.6.0`, `DOT-v3.6.0.apk` and `DOT-v3.6.0.apk.sha256`.
 4. Choose **draft** to review the files on GitHub Releases. Install the signed APK over the previous production version on a test device. Edit the draft and choose **Publish release**. Alternatively **publish** creates a public release directly. Existing tags and releases are never overwritten.
 
-The signer defaults to the public certificate of v2.6.0. If the key is missing, recover it from your previous build machine or backup. The certificate alone cannot sign an update. DOT Precision and DOT Capture are separate test packages.
+The signer defaults to the verified public certificate of v3.5.3 (`d8597f4d9fa11a3d1b443eff7e52df1934cf1852d847ac6ebf4b65952b90162c`). If the key is missing, recover it from your previous build machine or backup. The certificate alone cannot sign an update. DOT Precision and DOT Capture are separate test packages.
 
 Only if deliberately starting a new signing identity, set the repository **variable** `DOT_SIGNER_SHA256` to the new certificate's SHA-256 fingerprint from `keytool -list -v -keystore <path> -alias <alias>`. Previous installations signed by another key cannot update directly. Warn users about migration and data loss before publishing.

@@ -26,8 +26,8 @@ apk="DOT-v$version.apk"
   --v4-signing-enabled false --out "dist/$apk" "$input"
 report=$("$tools/apksigner" verify --print-certs "dist/$apk")
 actual=$(awk '/certificate SHA-256 digest:/ {print $NF}' <<< "$report")
-# Public signing certificate fingerprint of DOT-v2.6.0.apk.
-expected=${EXPECTED_CERT:-39f5500a5fbb6abb9812cb02a342a9589fcaeb51d5dc7dbc1031489e1412ca50}
+# Public signing certificate fingerprint of DOT-v3.5.3.apk.
+expected=${EXPECTED_CERT:-d8597f4d9fa11a3d1b443eff7e52df1934cf1852d847ac6ebf4b65952b90162c}
 expected=${expected//:/}
 if [[ "$actual" != "${expected,,}" || "$report" == *"CN=Android Debug"* ]]; then
   echo "::error::Unexpected signing certificate. Use the original DOT release key."
