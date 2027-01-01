@@ -11,7 +11,9 @@ import android.os.*
 import android.provider.AlarmClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.speech.*
+import android.media.AudioRecord
+import android.media.AudioFormat
+import android.media.MediaRecorder
 import android.widget.Toast
 import com.akash.dot.skydive.CaptureCommand
 import com.akash.dot.skydive.Destination
@@ -270,7 +272,7 @@ internal suspend fun StudioActivity.runLocal(raw: String, batch: Boolean = false
 private val noteLock = Any()
 
 /** Device-only speech. Never dispatch a command from background audio. */
-class WakeService : Service(), RecognitionListener {
+class WakeService : Service() {
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { finishListening() }
     }
@@ -279,8 +281,9 @@ class WakeService : Service(), RecognitionListener {
         registerReceiver(screenOff,IntentFilter(Intent.ACTION_SCREEN_OFF),RECEIVER_NOT_EXPORTED)
     }
     private val handler = Handler(Looper.getMainLooper())
-    private var speech: SpeechRecognizer? = null
-    private var stopped = false
+    private var worker: Thread? = null
+    private var busy = false
+    @Volatile private var stopped = false
     private fun finishListening() {
         stopped = true
         stopSelf()
@@ -288,7 +291,6 @@ class WakeService : Service(), RecognitionListener {
     private var awaitingWakeCommand = false
     private var single = false
     private var routed = false
-    private var idleRetries = 0
     private val audio by lazy { getSystemService(AudioManager::class.java)!! }
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -296,7 +298,7 @@ class WakeService : Service(), RecognitionListener {
             finishListening()
             return START_NOT_STICKY
         }
-        if (speech != null) return START_NOT_STICKY
+        if (worker != null) return START_NOT_STICKY
         single = intent?.action == "once"
         val manager = getSystemService(NotificationManager::class.java)!!
         manager.createNotificationChannel(NotificationChannel("wake","Local voice",NotificationManager.IMPORTANCE_DEFAULT))
@@ -310,52 +312,85 @@ class WakeService : Service(), RecognitionListener {
                 routed = headset != null && audio.setCommunicationDevice(headset)
                 if(!routed) Toast.makeText(this,"Headset unavailable · using default microphone",Toast.LENGTH_SHORT).show()
             }
-            speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply { setRecognitionListener(this@WakeService) }
             handler.postDelayed({ finishListening() },if (single) 20000L else if (studio.getBoolean("eco",false)) 60000L else 300000L)
-            listen()
+            worker = Thread(::listen, "Dot-TinyASR").apply { start() }
         }.onFailure { finishListening() }
         return START_NOT_STICKY
     }
+    private fun allowed() = !stopped && SkydiveForeground.active == null &&
+        !studio.getBoolean("private", false) &&
+        !getSystemService(KeyguardManager::class.java)!!.isDeviceLocked &&
+        getSystemService(PowerManager::class.java)!!.isInteractive
+
+    @android.annotation.SuppressLint("MissingPermission")
     private fun listen() {
-        if (stopped) return
-        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return finishListening()
-        if (SkydiveForeground.active != null || studio.getBoolean("private",false)) return finishListening()
-        runCatching {
-            speech?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,850L)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true).apply {
-                    val lang = studio.getString("locale",null)
-                    if (lang != null && lang in VoiceStyle.languages.drop(1)) putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang)
-                })
-        }.onFailure { finishListening() }
-    }
-    private fun retry() {
-        val eco = studio.getBoolean("eco", false)
-        val delay = when {
-            eco -> 3000L
-            idleRetries == 0 -> 300L
-            idleRetries == 1 -> 2000L
-            else -> 3500L
+        try {
+            TinySpeech(this).use { speech ->
+                if (!allowed()) return
+                val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(32000, AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT)))
+                try {
+                    mic.startRecording()
+                    check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                    val data = ShortArray(480)
+                    var frames = 0
+                    while (allowed()) {
+                        val n = mic.read(data, 0, data.size)
+                        check(n > 0)
+                        if (!allowed()) break
+                        if (++frames % 3 == 0) {
+                            var power = 0.0
+                            for (i in 0 until n) power += data[i].toDouble() * data[i]
+                            val level = (10 * kotlin.math.log10(1 + power / n) - 43).toFloat()
+                            handler.post { if (!stopped) StudioActivity.visible?.amplitude(level) }
+                        }
+                        speech.accept(data, n, { words ->
+                            handler.post {
+                                if (allowed() && !busy && (single || wake(words) != null))
+                                    StudioActivity.visible?.previewVoice(words)
+                            }
+                        }) { words -> handler.post { if (!busy) onFinal(words) } }
+                    }
+                } finally {
+                    mic.release()
+                }
+            }
+        } catch (_: Exception) {
+            reportFailure()
+        } catch (_: LinkageError) {
+            reportFailure()
+        } finally {
+            handler.post { if (!stopped) finishListening() }
         }
-        idleRetries = (idleRetries + 1).coerceAtMost(3)
-        handler.postDelayed({ listen() }, delay)
     }
-    override fun onResults(results: Bundle?) {
-        if (stopped) return
-        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return finishListening()
-        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-        if (studio.getBoolean("private",false) || SkydiveForeground.active != null) return finishListening()
-        val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
-        val wake = LocalCommands.wake(text.trim(),studio.getString("phrase","Hey Dot")!!)
-        val command = wake ?: if (single) text.trim() else return retry()
+
+    private fun reportFailure() {
+        handler.post {
+            if (!stopped) Toast.makeText(this, "Check microphone access and TinyASR models", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun wake(text: String): String? {
+        val phrase = studio.getString("phrase", "Hey Dot")!!
+        return LocalCommands.wake(text, phrase) ?: if (phrase.equals("Hey Dot", true))
+            LocalCommands.wake(text, "हे डॉट") else null
+    }
+
+    private fun onFinal(words: String) {
+        if (!allowed()) return finishListening()
+        val text = words.trimEnd('.', '!', '?', '।', ' ')
+        // TinyASR's end-of-turn probability is not recognition confidence.
+        val confidence: Float? = null
+        if (text.isBlank()) return
+        val wake = wake(text)
+        val command = wake ?: if (single) text.trim() else return
         if (command.isBlank()) {
             if (!single && VoiceCommand.reliable(confidence)) {
                 awaitingWakeCommand = true
                 single = true
                 handler.postDelayed({ finishListening() },12000)
-                handler.postDelayed({ listen() },150)
                 return
             }
             return finishListening()
@@ -364,14 +399,14 @@ class WakeService : Service(), RecognitionListener {
             it.heard(command,VoiceCommand.reliable(confidence))
             return finishListening()
         }
+        busy = true
         val photo = CaptureCommand.parse(command)
         val ax = SkydiveWindows.instance
         val chat = ChatRequest.parse(command)
         val awakened = wake != null || awaitingWakeCommand
         fun resumeWake() {
             if (single || stopped) return finishListening()
-            idleRetries = 0
-            handler.postDelayed({ listen() },400)
+            handler.postDelayed({ busy = false },400)
         }
         val call = VoiceCommand.callTarget(command)
         if (awakened && call != null && VoiceCommand.reliable(confidence) &&
@@ -414,40 +449,13 @@ class WakeService : Service(), RecognitionListener {
             .setSmallIcon(R.drawable.notification_cursor).setContentIntent(pending).setAutoCancel(true).build())
         finishListening()
     }
-    override fun onError(error: Int) {
-        if (stopped) return
-        if(getSystemService(KeyguardManager::class.java)!!.isDeviceLocked || !getSystemService(PowerManager::class.java)!!.isInteractive) return finishListening()
-        if (!single && error in listOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) retry()
-        else {
-            stopped = true
-            val hint = when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No clear speech. Try again closer to the mic."
-                SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Microphone busy. Close other voice apps and retry."
-                else -> "Speech unavailable ($error). Check microphone access and offline language pack."
-            }
-            Toast.makeText(this,hint,Toast.LENGTH_LONG).show()
-            finishListening()
-        }
-    }
     override fun onDestroy() {
         stopped = true
         unregisterReceiver(screenOff)
         StudioActivity.visible?.listeningEnded()
         handler.removeCallbacksAndMessages(null)
-        speech?.destroy()
+        worker?.interrupt()
         if (routed) runCatching { audio.clearCommunicationDevice() }
         super.onDestroy()
     }
-    override fun onReadyForSpeech(params: Bundle?) {}
-    override fun onBeginningOfSpeech() {}
-    override fun onEndOfSpeech() {}
-    override fun onBufferReceived(data: ByteArray?) {}
-    override fun onRmsChanged(level: Float) { StudioActivity.visible?.amplitude(level) }
-    override fun onPartialResults(data: Bundle?) {
-        if (stopped || !canAct() || studio.getBoolean("private",false)) return
-        val words = data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
-        if (single || LocalCommands.wake(words,studio.getString("phrase","Hey Dot")!!) != null)
-            StudioActivity.visible?.previewVoice(words)
-    }
-    override fun onEvent(type: Int,data: Bundle?) {}
 }

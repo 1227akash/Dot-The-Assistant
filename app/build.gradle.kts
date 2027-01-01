@@ -58,3 +58,16 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
+
+// Package the pinned engines and models with both variants. No runtime downloads.
+val tinyOutput = layout.buildDirectory.dir("tinyasr")
+val prepareTinySpeech by tasks.registering(Exec::class) {
+    inputs.dir(rootProject.file("native"))
+    outputs.dirs(tinyOutput.map { it.dir("assets") }, tinyOutput.map { it.dir("jni") })
+    commandLine("bash", rootProject.file("native/build.sh").absolutePath)
+}
+android.sourceSets.named("main") {
+    assets.directories.add("build/tinyasr/assets")
+    jniLibs.directories.add("build/tinyasr/jni")
+}
+tasks.named("preBuild") { dependsOn(prepareTinySpeech) }

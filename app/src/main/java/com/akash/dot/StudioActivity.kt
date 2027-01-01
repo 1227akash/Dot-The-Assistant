@@ -537,10 +537,9 @@ class StudioActivity : ComponentActivity() {
         val phrase = field("Wake word (e.g. Hey Dot)", studio.getString("phrase", "Hey Dot")!!)
         toggle("eco", "Battery saver (auto-stop after 1 min)", defaultValue = true)
         toggle("headset", "Use Bluetooth headset mic if connected")
-        label("Speech recognition runs on this phone while unlocked. Messaging opens the chosen service.", 12.5f, fgMuted)
+        label("TinyASR listens on this phone while unlocked. Choose hi-IN for Hindi with English words, or en-IN / en-US for English. Messaging opens the chosen service.", 12.5f, fgMuted)
         fun startVoice(once: Boolean) {
             if (studio.getBoolean("private", false)) return toast("Turn off Private mode first")
-            if (!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) return toast("Install offline speech pack in phone settings")
             val needs = arrayOf("android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS")
             if (needs.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
                 requestPermissions(needs, 20)
@@ -958,8 +957,6 @@ class StudioActivity : ComponentActivity() {
             if (desktop?.ready != true) return@button toast("Connect Windows first")
             if (studio.getBoolean("private",false) || SkydiveForeground.active != null)
                 return@button toast("Stop Live and turn off Private mode first")
-            if (!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-                return@button toast("Install an on-device speech pack")
             val needs = arrayOf("android.permission.RECORD_AUDIO","android.permission.POST_NOTIFICATIONS")
             if (needs.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
                 requestPermissions(needs,72)
