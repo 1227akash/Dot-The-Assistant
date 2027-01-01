@@ -44,6 +44,13 @@ class StudioLayoutTest {
         children().filterIsInstance<Button>().single { it.text.startsWith("Quick Commands") }.performClick()
         fun displayed(value: String) = children().filterIsInstance<TextView>().any { it.text.toString() == value }
         host.beginListening(children().filterIsInstance<DotOrb>().single())
+        // Newly installed TinyASR has no recognition confidence score.
+        // Require review until the user explicitly enables immediate execution.
+        host.heard("7 × 8", true)
+        assertFalse(displayed("56"))
+        assertEquals("7 × 8", children().filterIsInstance<EditText>().first().text.toString())
+        host.studio.edit().putBoolean("instantVoice", true).apply()
+        host.beginListening(children().filterIsInstance<DotOrb>().single())
         host.previewVoice("24 × 8")
         assertFalse(displayed("192"))
         host.heard("24 × 8",true)

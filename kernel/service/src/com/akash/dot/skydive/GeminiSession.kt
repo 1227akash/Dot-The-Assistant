@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Streams mic PCM + JPEG screen frames over Gemini Live API (v1beta BidiGenerateContent)
+/** Streams TinyASR text and JPEG screen frames over Gemini Live API (v1beta BidiGenerateContent)
  * with jitter-buffered 24kHz audio playback and fast Accessibility tool execution. */
 internal class GeminiSession(
     private val owner: SkydiveForeground,
@@ -74,7 +74,7 @@ internal class GeminiSession(
         private const val BACK_COOLDOWN_MS = 1200L
         private const val JPEG_QUALITY = 52
         private const val SYSTEM_PROMPT = """You are DOT, an ultra-fast, sharp voice assistant living on the user's Android phone.
-You hear Hindi, Hinglish, and English clearly. Understand casual Indian accents and mixed sentences accurately.
+Input text is a local Hindi, Hinglish or English speech transcript. If the intended action, contact or message is ambiguous, ask for clarification before acting.
 Reply in 1 short, crisp sentence in the user's language. Use tools before reporting any outcome. Never narrate intentions, promise actions or claim success without a verified result. A dispatched action, launch request or click is not proof of completion. If verification fails, say so. Do not retry a send or invent a result.
 For a request to open a WhatsApp chat, use open_app("WhatsApp") once. DOT resolves the spoken conversation locally. Never send, type or call to open a chat.
 Important rules:

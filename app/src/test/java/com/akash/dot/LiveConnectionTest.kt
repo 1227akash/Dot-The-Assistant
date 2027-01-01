@@ -21,11 +21,49 @@ class LiveConnectionTest {
         var cancelled = false
         override fun request() = req
         override fun queueSize() = 0L
-        override fun send(text: String) = true
+        val sent = mutableListOf<String>()
+        override fun send(text: String) = sent.add(text)
         override fun send(bytes: ByteString) = true
         override fun close(code: Int, reason: String?) = true
         override fun cancel() { cancelled = true }
         fun fail() = events.onFailure(this, IOException(), null)
+    }
+
+    @Test fun onlyCurrentUnmutedTranscriptsReachLive() {
+        val service = Robolectric.buildService(SkydiveForeground::class.java).create()
+        val windows = Robolectric.buildService(SkydiveWindows::class.java).create()
+        val live = GeminiSession(service.get(), windows.get(), Intent(), 320 to 480, "test", false, false)
+        val socket = Socket(Request.Builder().url("https://example.org").build(), object : WebSocketListener() {})
+        val loop = shadowOf(Looper.getMainLooper())
+        // Bypass Android audio hardware. Exercise the actual main-thread handoff and socket serialization.
+        fun field(key: String, value: Any) {
+            live.javaClass.getDeclaredField(key).apply { isAccessible = true }.set(live, value)
+        }
+        val submit = live.javaClass.getDeclaredMethod("submitSpeech", WebSocket::class.java,
+            java.lang.Long.TYPE, String::class.java).apply { isAccessible = true }
+        try {
+            field("ws", socket)
+            field("micEnabled", true)
+            field("setupReady", true)
+            submit.invoke(live, socket, 0L, "आज मौसम कैसा है?")
+            loop.idle()
+            val input = org.json.JSONObject(socket.sent.single()).getJSONObject("realtimeInput")
+            assertEquals("आज मौसम कैसा है?", input.getString("text"))
+            assertFalse(input.has("audio"))
+            live.setRecording(false) {}
+            submit.invoke(live, socket, 1L, "muted")
+            loop.idle()
+            field("micEnabled", true)
+            submit.invoke(live, socket, 0L, "stale")
+            field("ws", Socket(socket.req, socket.events))
+            submit.invoke(live, socket, 1L, "old connection")
+            loop.idle()
+            assertEquals(1, socket.sent.size)
+        } finally {
+            live.close()
+            windows.destroy()
+            service.destroy()
+        }
     }
 
     @Test fun offlineLaunchHandoffTimeoutAndStop() {
